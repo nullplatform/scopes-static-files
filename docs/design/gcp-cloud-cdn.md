@@ -1,0 +1,240 @@
+# GCP Cloud CDN distribution
+
+Design for serving static-files scopes on GCP, with a Cloud Storage bucket as
+the origin and a global external Application Load Balancer with Cloud CDN as
+the CDN. It adds the `gcp` cloud provider next to `aws` and `azure`.
+
+Status: **proposal (draft)**, not approved, not implemented. Topology analysis:
+https://claude.ai/artifact/7bGQeTnjbw5Bsng7yTmywq
+
+## Why
+
+The scope supports AWS (CloudFront) and Azure (Front Door). GCP exists only as
+an unused `deployment/tofu_state/gcp` stub and as names in the README
+(`gcp`, `cloud_dns`, `gcs-cdn`) with no layer behind them, and there is no
+`specs/requirements/gcp`. Customers on GKE get no static-files scope.
+
+On GCP the only CDN that serves a Cloud Storage bucket under a custom domain is
+Cloud CDN on a global external Application Load Balancer with a **backend
+bucket**. A backend bucket has no origin path, so the URL map rewrites the path
+to the build prefix instead. That is the resource every deployment changes.
+
+## Topology: one load balancer per scope, HTTPS only
+
+Decision (option A in the analysis):
+
+- Each scope owns its whole chain, in its own state: a global IP, a backend
+  bucket with Cloud CDN, a URL map, a target HTTPS proxy, one forwarding rule
+  on `:443`, and its certificate. Nothing a scope creates is shared, so no
+  apply ever edits another scope's resources, as with CloudFront.
+- The assets bucket is shared and read-only to the scope. The customer creates
+  it, like the DNS zone.
+- **HTTPS only.** No `:80` forwarding rule and no HTTP-to-HTTPS redirect. A
+  plain `http://` request gets no answer. That keeps one forwarding rule per
+  scope.
+- **A DNS zone is mandatory.** The load balancer has no default hostname (only
+  an IP), and the certificate needs a domain. A scope without a network layer
+  cannot be served, the same rule as Front Door.
+
+Rejected for v1: one load balancer per environment with a shared URL map
+(option B). It is cheaper with many scopes, but every deployment would edit a
+resource that no scope's state can own, which needs read-modify-write with the
+API fingerprint outside OpenTofu. Kept as a possible `cloud_cdn_shared` layer.
+
+Cost (global forwarding rules are billed per project): the first 5 share
+0.025 USD/hour (about 18 USD/month), each additional rule is 0.01 USD/hour
+(about 7.30 USD/month). Ten scopes come to about 55 USD/month, thirty to about
+201 USD/month, before Cloud CDN and data processing.
+
+## Lifecycle: the scope owns the load balancer
+
+The IP and the certificate are created when the scope is created, so the
+certificate is active and the DNS record exists before the first deployment.
+This is the Front Door mapping, not the CloudFront one. New row in
+`deployment/scripts/resolve_tofu_action`:
+
+| Phase | `cloud_cdn` | Effect |
+|---|---|---|
+| `scope-apply` | apply | Creates the chain. The URL map serves a placeholder prefix with no objects, so the domain answers 404 until the first deployment. |
+| `scope-delete` | destroy | Removes everything the scope created. |
+| `deployment-apply` | apply | Moves the rewrite to the build prefix and invalidates the cache. |
+| `deployment-delete` | skip | Deleting a deployment changes nothing; the scope keeps serving. |
+
+The state key stays the one `build_context` builds today
+(`nullplatform/scopes/static-files/<namespace>/<app>/<scope>-<id>`), used as
+the `prefix` of the `gcs` backend.
+
+## Layers
+
+### `provider/gcp` (replaces `tofu_state/gcp`)
+
+Same shape as `provider/aws`: the setup validates the configuration and
+registers the module. The old stub reads `GCP_PROJECT`, `GCP_REGION` and
+`TOFU_STATE_BUCKET` from the environment only and no workflow loads it; it is
+removed.
+
+- Inputs: `provider.gcp_project`, `provider.gcp_region`,
+  `provider.gcp_state_bucket` (env fallbacks `GCP_PROJECT`, `GCP_REGION`,
+  `GCP_STATE_BUCKET`).
+- `gcp_provider = { project, region, state_bucket }`, plus
+  `provider_resource_tags_json` turned into GCP labels (lowercase keys and
+  values, 63 characters).
+- `backend "gcs" {}` with `-backend-config=bucket=` and `-backend-config=prefix=`.
+- Credentials: none in the scope. The worker runs as the agent's Kubernetes
+  service account and the google provider gets a token through Workload
+  Identity (Application Default Credentials). `utils/assume_role_step` already
+  skips when no role is resolved, so it stays in the workflows unchanged.
+
+### `network/cloud_dns`
+
+- Inputs: `network.gcp_network = "cloud_dns"`, `network.gcp_dns_zone_name` (the
+  Cloud DNS managed zone **resource name**, not the domain), optional
+  `network.gcp_dns_project` (defaults to `gcp_project`).
+- The setup reads the zone's DNS name (the domain) and sets
+  `network_subdomain = <application>-<scope>`, exactly as `route53/setup` does.
+- Module: one `google_dns_record_set` of type `A` pointing to
+  `distribution_target_domain` (the IP), TTL 300.
+  `distribution_record_type = "A"`.
+
+### `distribution/cloud_cdn`
+
+Inputs: `distribution.gcp_distribution = "cloud_cdn"`,
+`distribution.gcp_assets_bucket`, and the cache keys below.
+
+| Resource | Notes |
+|---|---|
+| `google_compute_global_address` | The scope's IP. Output as `distribution_target_domain`. |
+| `google_compute_backend_bucket` | Points to the assets bucket, `enable_cdn = true`, `cache_mode = FORCE_CACHE_ALL` (required by Private Bucket Access). Do not set `max_ttl`: that mode ignores it and the API stores 0, a permanent plan diff. One per scope (see quotas). |
+| `google_compute_url_map` | A host rule `*` to one path matcher. In it, a route rule with `match_rules.prefix_match = "/"` and `route_action.url_rewrite.path_prefix_rewrite = "/<asset prefix>/"`. **Not** the map's `default_route_action`: with no prefix matched it rewrites the whole path, so every request lands on the SPA fallback. The path matcher's `default_custom_error_response_policy` maps `404` to `/<asset prefix>/index.html` with response code `200`. |
+| `google_certificate_manager_dns_authorization` + `google_dns_record_set` (CNAME) | Validates the domain before traffic arrives. The CNAME goes in the scope's zone, like the Front Door `_dnsauth` TXT. |
+| `google_certificate_manager_certificate` | Google-managed, for `<app>-<scope>.<domain>`. |
+| `google_certificate_manager_certificate_map` + `_entry` | One map per scope with one entry, attached to the proxy. |
+| `google_compute_target_https_proxy` | `certificate_map` set, `quic_override = NONE`. |
+| `google_compute_global_forwarding_rule` | `:443`, `load_balancing_scheme = EXTERNAL_MANAGED`. |
+| `terraform_data` (invalidation) | Triggered when the asset prefix changes. Calls the `invalidateCache` REST method of the URL map with path `/*`, using a token from the metadata server, so the worker image needs no `gcloud`. |
+
+Asset URL: the setup derives bucket and prefix from `.asset.url`, accepting
+`gs://<bucket>/<prefix>` and `https://storage.googleapis.com/<bucket>/<prefix>`.
+On scope phases there is no asset: the bucket comes from
+`gcp_assets_bucket` and the rewrite points to a placeholder prefix
+(`/_np/<scope id>/placeholder/`), as Front Door does. On deployments a bucket
+different from `gcp_assets_bucket` fails, so a domain never serves another
+bucket.
+
+Cache: fixed to `FORCE_CACHE_ALL`, which Private Bucket Access requires, so
+there is no cache mode field. Every successful response is cached whatever its
+headers, so the invalidation on each deployment is mandatory, not an
+optimization. Configurable: `distribution.gcp_default_ttl` and
+`gcp_client_ttl`. Per-path behaviors (as CloudFront `behaviors`) are out of v1.
+
+### `security`
+
+`gcp_security = "none"` only in v1. A `cloud_armor` layer (edge security policy
+on the backend bucket) can follow; the project quota is 10 policies by default.
+
+## Scope configuration
+
+`specs/scope-configuration.json.tpl` gets a `gcp` branch next to `aws` and
+`azure`:
+
+```json
+{
+  "cloud_provider": "gcp",
+  "provider":     { "gcp_project": "…", "gcp_region": "us-east1", "gcp_state_bucket": "…" },
+  "network":      { "gcp_network": "cloud_dns", "gcp_dns_zone_name": "…" },
+  "distribution": { "gcp_distribution": "cloud_cdn", "gcp_assets_bucket": "…", "gcp_default_ttl": 3600 },
+  "security":     { "gcp_security": "none" }
+}
+```
+
+`build_context` messages that list `aws` or `azure` add `gcp`.
+
+## Requirements module: `specs/requirements/gcp`
+
+What the customer's infrastructure layer consumes. It grants, never creates
+scope resources. Every grant goes to the agent's Kubernetes service account
+through Workload Identity Federation
+(`principal://…/subject/ns/<agent namespace>/sa/<agent service account>`),
+the identity the worker runs as.
+
+- A custom role with the compute permissions the chain needs (global
+  addresses, backend buckets, URL maps including `invalidateCache`, target
+  HTTPS proxies, global forwarding rules), instead of the broad
+  `roles/compute.loadBalancerAdmin`. Its id is derived from an input prefix,
+  never a fixed name: custom role ids are unique per project and stay reserved
+  for weeks after deletion.
+- `roles/certificatemanager.editor` on the project.
+- `roles/dns.admin` on the managed zone only.
+- `roles/storage.objectAdmin` on the state bucket.
+- `roles/storage.objectViewer` on the assets bucket (the setup reads it to
+  validate the asset).
+- **Private Bucket Access:** `roles/storage.objectViewer` on the assets bucket for
+  the load balancer's service agent,
+  `service-<project number>@https-lb.iam.gserviceaccount.com`. That agent exists
+  only after the project's first backend bucket, so the grant must depend on
+  one (or the module creates a placeholder backend bucket). Not
+  `cloud-cdn-fill`: that agent serves signed URLs and only exists once a signed
+  key is added.
+- APIs: `compute`, `certificatemanager`, `dns` (enabled by hand by default,
+  `enable_apis` to opt in).
+
+Outputs map to the scope configuration fields, as `requirements/azure` does.
+
+## Asset publishing
+
+The CI uploads the bundle and registers the asset itself, as on AWS and Azure:
+
+```bash
+gcloud storage cp --recursive ./dist "gs://$ASSETS_BUCKET/frontends/$application_id/$build_id"
+np asset create --body "{\"type\":\"bundle\",\"name\":\"main\",\"build_id\":$build_id,
+  \"application_id\":$application_id,
+  \"url\":\"gs://$ASSETS_BUCKET/frontends/$application_id/$build_id\",\"metadata\":{}}"
+```
+
+The CI authenticates with Workload Identity Federation (OIDC) or a service
+account key; that is the customer's choice and not part of the scope.
+
+## Other changes
+
+- `deployment/instance/list_instances`: a `gcp` branch that reports the
+  scope's forwarding rule and IP (today it calls `aws cloudfront
+  list-distributions`). Logs and metrics are not cloud-specific.
+- Worker image: no new CLI. `curl` and `jq` already cover the invalidation and
+  the setup checks.
+- README: replace the aspirational `gcp`, `cloud_dns`, `gcs-cdn` names with
+  the real layers.
+
+## Quotas (per project)
+
+One scope consumes one global address, one backend bucket, one URL map, one
+target HTTPS proxy, one global managed forwarding rule and one certificate
+map. Defaults seen on a project: 100 URL maps, 100 proxies, 150 forwarding
+rules, **30 backend buckets**. Backend buckets are the first limit: request an
+increase, or move to one backend bucket per assets bucket (created by the
+requirements module) if cache settings per scope are not needed.
+
+## Spike results (2026-11-30)
+
+A throwaway stack on a test project, one scope's chain with a private bucket:
+
+| # | Question | Result |
+|---|---|---|
+| 1 | Rewrite and SPA fallback on a backend bucket | **Works**, with the rewrite on a `prefix_match = "/"` route rule (see the URL map row). `/` and unknown paths serve the build's `index.html` with 200, existing files are served as is, and a missing file (`/assets/missing.js`) also gets `index.html` with 200. |
+| 2 | Private assets bucket | **Works with Private Bucket Access**: `objectViewer` for the `https-lb` service agent plus `FORCE_CACHE_ALL`. Without it, GCS answers 403 `AccessDenied` through the load balancer. Granting `cloud-cdn-fill` does not help. The grant took about 30 s to apply. |
+| 3 | `gs://` asset URLs | **Not tested.** The OpenAPI spec declares `url` as `format: uri` with no scheme list, so `gs://` is valid per spec. Confirm with a real `POST /asset`. |
+| 4 | Certificate timing | Certificate Manager with DNS authorization: **active about 4 to 5 minutes** after the apply. Creating it on `scope-apply` leaves it ready before the first deployment. |
+| — | Deployment (prefix change + invalidation) | The apply and the invalidation request took 43 s. **The new build was served everywhere after about 3 min 20 s**, while some requests still got the old build. A deployment is not instant. |
+
+## Testing
+
+- BATS for every setup: missing fields, zone lookup, asset URL parsing
+  (`gs://`, `https://storage.googleapis.com/…`, wrong bucket), scope phase
+  without an asset.
+- `tofu test` with `mock_provider "google"` for each module: rewrite prefix,
+  SPA rule, invalidation trigger only on prefix change, labels.
+- Integration: GCP mocks next to `aws_mocks` and `azure_mocks`.
+- `resolve_tofu_action`: the four `cloud_cdn` rows.
+
+## Migration
+
+None. GCP is new; AWS and Azure scopes are untouched.
