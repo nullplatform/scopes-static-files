@@ -80,6 +80,11 @@
                 "gcp_region",
                 "gcp_state_bucket"
               ]
+            },
+            "distribution": {
+              "required": [
+                "gcp_assets_bucket"
+              ]
             }
           }
         }
@@ -322,6 +327,39 @@
                 "title": "Azure Front Door (Standard/Premium)"
               }
             ]
+          },
+          "gcp_distribution": {
+            "type": "string",
+            "title": "GCP Distribution",
+            "description": "CDN distribution for serving static files",
+            "default": "cloud_cdn",
+            "oneOf": [
+              {
+                "const": "cloud_cdn",
+                "title": "Cloud CDN (one HTTPS load balancer per scope)"
+              }
+            ]
+          },
+          "gcp_assets_bucket": {
+            "type": "string",
+            "title": "Assets Bucket",
+            "description": "Private Cloud Storage bucket where CI uploads the builds. The load balancer reads it through Private Bucket Access."
+          },
+          "gcp_default_ttl": {
+            "type": "integer",
+            "title": "Edge Cache TTL (seconds)",
+            "description": "How long Cloud CDN keeps a response at the edge. Every deployment invalidates the cache, so a long value is safe.",
+            "default": 3600,
+            "minimum": 0,
+            "maximum": 31536000
+          },
+          "gcp_client_ttl": {
+            "type": "integer",
+            "title": "Browser Cache TTL (seconds)",
+            "description": "How long browsers may keep a response. Keep it short so a new index.html shows up soon after a deployment. Cannot exceed the edge TTL.",
+            "default": 60,
+            "minimum": 0,
+            "maximum": 31536000
           },
           "azure_front_door_profile": {
             "type": "string",
@@ -872,6 +910,18 @@
               }
             ]
           },
+          "gcp_security": {
+            "type": "string",
+            "title": "GCP Security",
+            "description": "Optional protection for the scope's load balancer. Only 'none' is available for now.",
+            "default": "none",
+            "oneOf": [
+              {
+                "const": "none",
+                "title": "None"
+              }
+            ]
+          },
           "azure_waf_policy_name": {
             "type": "string",
             "title": "WAF Policy Name",
@@ -1137,6 +1187,69 @@
               "type": "Category",
               "label": "Distribution",
               "elements": [
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/distribution/properties/gcp_distribution",
+                  "options": {
+                    "format": "radio-cards"
+                  }
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/distribution/properties/gcp_assets_bucket"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/distribution/properties/gcp_default_ttl"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/distribution/properties/gcp_client_ttl"
+                },
                 {
                   "rule": {
                     "effect": "HIDE",
@@ -1764,6 +1877,24 @@
               "type": "Category",
               "label": "Security",
               "elements": [
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/security/properties/gcp_security",
+                  "options": {
+                    "format": "radio-cards"
+                  }
+                },
                 {
                   "rule": {
                     "effect": "HIDE",

@@ -111,19 +111,22 @@ removed.
 ### `distribution/cloud_cdn`
 
 Inputs: `distribution.gcp_distribution = "cloud_cdn"`,
-`distribution.gcp_assets_bucket`, and the cache keys below.
+`distribution.gcp_assets_bucket` (required by the schema; env fallback
+`GCP_ASSETS_BUCKET`), and the cache keys below. Every resource is named
+`sf-<application>-<scope>-<scope id>`, truncated to 63 characters but always
+ending with the scope id.
 
 | Resource | Notes |
 |---|---|
 | `google_compute_global_address` | The scope's IP. Output as `distribution_target_domain`. |
 | `google_compute_backend_bucket` | Points to the assets bucket, `enable_cdn = true`, `cache_mode = FORCE_CACHE_ALL` (required by Private Bucket Access). Do not set `max_ttl`: that mode ignores it and the API stores 0, a permanent plan diff. One per scope (see quotas). |
-| `google_compute_url_map` | A host rule `*` to one path matcher. In it, a route rule with `match_rules.prefix_match = "/"` and `route_action.url_rewrite.path_prefix_rewrite = "/<asset prefix>/"`. **Not** the map's `default_route_action`: with no prefix matched it rewrites the whole path, so every request lands on the SPA fallback. The path matcher's `default_custom_error_response_policy` maps `404` to `/<asset prefix>/index.html` with response code `200`. |
+| `google_compute_url_map` | A host rule `*` to one path matcher: every host goes through the rewrite, because a rule for the scope's domain only would leave requests to the bare IP on `default_service`, which serves the whole shared bucket. In it, a route rule with `match_rules.prefix_match = "/"` and `route_action.url_rewrite.path_prefix_rewrite = "/<asset prefix>/"`. **Not** the map's `default_route_action`: with no prefix matched it rewrites the whole path, so every request lands on the SPA fallback. The path matcher's `default_custom_error_response_policy` maps `404` to `/<asset prefix>/index.html` with response code `200`. |
 | `google_certificate_manager_dns_authorization` + `google_dns_record_set` (CNAME) | Validates the domain before traffic arrives. The CNAME goes in the scope's zone, like the Front Door `_dnsauth` TXT. |
 | `google_certificate_manager_certificate` | Google-managed, for `<app>-<scope>.<domain>`. |
 | `google_certificate_manager_certificate_map` + `_entry` | One map per scope with one entry, attached to the proxy. |
 | `google_compute_target_https_proxy` | `certificate_map` set, `quic_override = NONE`. |
 | `google_compute_global_forwarding_rule` | `:443`, `load_balancing_scheme = EXTERNAL_MANAGED`. |
-| `terraform_data` (invalidation) | Triggered when the asset prefix changes. Calls the `invalidateCache` REST method of the URL map with path `/*`, using a token from the metadata server, so the worker image needs no `gcloud`. |
+| `terraform_data` (invalidation) | Triggered when the rewrite prefix changes. A `local-exec` runs `utils/gcp_api POST …/urlMaps/<name>/invalidateCache` with path `/*`; the setup passes the helper's absolute path because OpenTofu runs from the composed directory. |
 
 Asset URL: the setup derives bucket and prefix from `.asset.url`, accepting
 `gs://<bucket>/<prefix>` and `https://storage.googleapis.com/<bucket>/<prefix>`.
@@ -136,8 +139,14 @@ bucket.
 Cache: fixed to `FORCE_CACHE_ALL`, which Private Bucket Access requires, so
 there is no cache mode field. Every successful response is cached whatever its
 headers, so the invalidation on each deployment is mandatory, not an
-optimization. Configurable: `distribution.gcp_default_ttl` and
-`gcp_client_ttl`. Per-path behaviors (as CloudFront `behaviors`) are out of v1.
+optimization. Configurable: `distribution.gcp_default_ttl` (edge, default
+3600 s) and `gcp_client_ttl` (browser, default 60 s, at most the edge TTL), so
+a new `index.html` reaches browsers soon after a deployment. Per-path behaviors
+(as CloudFront `behaviors`) are out of v1.
+
+Private Bucket Access is a grant on the shared bucket, so it lives in
+`specs/requirements/gcp`, not in the scope: a per-scope grant would revoke
+every scope's access when one scope is deleted.
 
 ### `security`
 
