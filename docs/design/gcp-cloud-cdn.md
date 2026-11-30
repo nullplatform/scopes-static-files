@@ -172,34 +172,29 @@ on the backend bucket) can follow; the project quota is 10 policies by default.
 
 ## Requirements module: `specs/requirements/gcp`
 
-What the customer's infrastructure layer consumes. It grants, never creates
-scope resources. Every grant goes to the agent's Kubernetes service account
-through Workload Identity Federation
-(`principal://…/subject/ns/<agent namespace>/sa/<agent service account>`),
-the identity the worker runs as.
+What the customer's infrastructure layer consumes; see its
+[README](../../static-files/specs/requirements/gcp/README.md). It creates no
+serving infrastructure (each scope owns its load balancer) and grants, to the
+agent's Kubernetes service account through Workload Identity Federation:
 
-- A custom role with the compute permissions the chain needs (global
-  addresses, backend buckets, URL maps including `invalidateCache`, target
-  HTTPS proxies, global forwarding rules), instead of the broad
-  `roles/compute.loadBalancerAdmin`. Its id is derived from an input prefix,
-  never a fixed name: custom role ids are unique per project and stay reserved
-  for weeks after deletion.
+- A custom role with exactly the compute permissions the chain needs, instead
+  of `roles/compute.loadBalancerAdmin`. Its id comes from `name_prefix` (the
+  cluster name): custom role ids are unique per project and stay reserved for
+  weeks after deletion. All its permissions exist; the `compute.urlMaps.*` and
+  `setLabels` ones are at the `TESTING` level for custom roles.
 - `roles/certificatemanager.editor` on the project.
 - `roles/dns.admin` on the managed zone only.
-- `roles/storage.objectAdmin` on the state bucket.
-- `roles/storage.objectViewer` on the assets bucket (the setup reads it to
-  validate the asset).
-- **Private Bucket Access:** `roles/storage.objectViewer` on the assets bucket for
-  the load balancer's service agent,
-  `service-<project number>@https-lb.iam.gserviceaccount.com`. That agent exists
-  only after the project's first backend bucket, so the grant must depend on
-  one (or the module creates a placeholder backend bucket). Not
-  `cloud-cdn-fill`: that agent serves signed URLs and only exists once a signed
-  key is added.
-- APIs: `compute`, `certificatemanager`, `dns` (enabled by hand by default,
-  `enable_apis` to opt in).
+- `roles/storage.objectAdmin` on the state bucket, conditioned to the
+  `nullplatform/scopes/static-files/` prefix.
+- `roles/storage.legacyBucketReader` on the assets bucket.
 
-Outputs map to the scope configuration fields, as `requirements/azure` does.
+And **Private Bucket Access**: `roles/storage.objectViewer` on the assets bucket
+for `service-<project number>@https-lb.iam.gserviceaccount.com`. That agent
+exists only after the project's first backend bucket, so the module creates a
+placeholder backend bucket (no CDN, no URL map, no cost) before the grant;
+`ensure_lb_service_agent = false` skips it when the project already has one.
+APIs (`compute`, `certificatemanager`, `dns`) only with `enable_apis = true`.
+Its `scope_configuration` output maps one to one to the scope configuration.
 
 ## Asset publishing
 
