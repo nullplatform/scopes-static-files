@@ -361,6 +361,48 @@
             "minimum": 0,
             "maximum": 31536000
           },
+          "gcp_assets_path": {
+            "type": "string",
+            "title": "Assets Path",
+            "description": "URL path of the build's fingerprinted files (JavaScript, CSS). Served without the SPA fallback: a missing file is a 404.",
+            "default": "/assets/",
+            "pattern": "^/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/$"
+          },
+          "gcp_shared_assets": {
+            "type": "boolean",
+            "title": "Shared Assets",
+            "description": "Serve the assets path from the application's folder, common to every build (frontends/<app>/assets/), so a page cached from the previous build keeps its styles and scripts during a deployment. CI must upload the build's assets there too.",
+            "default": false
+          },
+          "gcp_invalidation_delay": {
+            "type": "integer",
+            "title": "Second Invalidation Delay (seconds)",
+            "description": "A deployment invalidates the cache right away and again after this delay, once the URL map change has reached every edge. 0 sends only the first one.",
+            "default": 300,
+            "minimum": 0,
+            "maximum": 1800
+          },
+          "gcp_assets_path": {
+            "type": "string",
+            "title": "Assets Path",
+            "description": "URL path of the build's fingerprinted files (JavaScript, CSS). Served without the SPA fallback: a missing file is a 404.",
+            "default": "/assets/",
+            "pattern": "^/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/$"
+          },
+          "gcp_shared_assets": {
+            "type": "boolean",
+            "title": "Shared Assets",
+            "description": "Serve the assets path from the application's folder, common to every build (frontends/<app>/assets/), so a page cached from the previous build keeps its styles and scripts during a deployment. CI must upload the build's assets there too.",
+            "default": false
+          },
+          "gcp_invalidation_delay": {
+            "type": "integer",
+            "title": "Second Invalidation Delay (seconds)",
+            "description": "A deployment invalidates the cache right away and again after this delay, once the URL map change has reached every edge. 0 sends only the first one.",
+            "default": 300,
+            "minimum": 0,
+            "maximum": 1800
+          },
           "azure_front_door_profile": {
             "type": "string",
             "title": "Front Door Profile",
@@ -1249,6 +1291,96 @@
                   },
                   "type": "Control",
                   "scope": "#/properties/distribution/properties/gcp_client_ttl"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/distribution/properties/gcp_assets_path"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/distribution/properties/gcp_shared_assets"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/distribution/properties/gcp_invalidation_delay"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/distribution/properties/gcp_assets_path"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/distribution/properties/gcp_shared_assets"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/distribution/properties/gcp_invalidation_delay"
                 },
                 {
                   "rule": {

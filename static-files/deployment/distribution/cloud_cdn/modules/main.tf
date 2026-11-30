@@ -48,11 +48,31 @@ resource "google_compute_url_map" "static" {
     name            = "static"
     default_service = google_compute_backend_bucket.static.id
 
-    # Matching "/" makes the rewrite replace only the leading slash. In the
-    # map's default route, with no prefix matched, it replaces the whole path
-    # and every request ends on the SPA fallback.
+    # Fingerprinted assets, without the SPA fallback: a missing file is a real
+    # 404, never an index.html cached as CSS or JavaScript. With shared assets
+    # they come from the application's folder, common to every build, so an
+    # index.html still cached from the previous build keeps finding its files
+    # while a deployment propagates.
     route_rules {
       priority = 1
+      service  = google_compute_backend_bucket.static.id
+
+      match_rules {
+        prefix_match = var.distribution_assets_path
+      }
+
+      route_action {
+        url_rewrite {
+          path_prefix_rewrite = local.distribution_assets_rewrite_prefix
+        }
+      }
+    }
+
+    # Everything else comes from the build. Matching "/" makes the rewrite
+    # replace only the leading slash (a default-route rewrite replaces the
+    # whole path and every request ends on the SPA fallback).
+    route_rules {
+      priority = 2
       service  = google_compute_backend_bucket.static.id
 
       match_rules {
@@ -64,17 +84,17 @@ resource "google_compute_url_map" "static" {
           path_prefix_rewrite = local.distribution_rewrite_prefix
         }
       }
-    }
 
-    # SPA fallback: a path with no object serves the build's index.html with
-    # 200, so client-side routes load. A missing asset gets it too.
-    default_custom_error_response_policy {
-      error_response_rule {
-        match_response_codes   = ["404"]
-        path                   = local.distribution_index_path
-        override_response_code = 200
+      # SPA fallback, on this route only: a path with no object serves the
+      # build's index.html with 200, so client-side routes load.
+      custom_error_response_policy {
+        error_response_rule {
+          match_response_codes   = ["404"]
+          path                   = local.distribution_index_path
+          override_response_code = 200
+        }
+        error_service = google_compute_backend_bucket.static.id
       }
-      error_service = google_compute_backend_bucket.static.id
     }
   }
 }
@@ -137,6 +157,11 @@ resource "google_compute_global_forwarding_rule" "https" {
 # FORCE_CACHE_ALL every response is cached, so this is required, not an
 # optimization. Same role as the CloudFront invalidation and the Front Door
 # purge.
+#
+# The cache key is the request URL, not the rewritten path, and the URL map
+# change takes minutes to reach every edge: an invalidation sent right away
+# lets edges still on the old map cache the previous index.html again. So it
+# invalidates twice, right away and after distribution_invalidation_delay.
 resource "terraform_data" "cache_invalidation" {
   triggers_replace = [
     local.distribution_rewrite_prefix

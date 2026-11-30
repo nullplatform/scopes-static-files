@@ -138,6 +138,49 @@ fi
 
 echo "   ✅ default_ttl=$distribution_default_ttl client_ttl=$distribution_client_ttl"
 
+# =============================================================================
+# Assets: their URL path is served without the SPA fallback. With shared assets
+# it comes from the application's folder, common to every build, so a cached
+# index.html of the previous build keeps finding its files during a deployment.
+# =============================================================================
+distribution_assets_path=$(get_config_value \
+	--provider '.providers["scope-configurations"].distribution.gcp_assets_path' \
+	--env STATIC_FILES_ASSETS_PATH \
+	--default "/assets/")
+if ! [[ "$distribution_assets_path" =~ ^/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/$ ]]; then
+	echo ""
+	echo "   ❌ gcp_assets_path must start and end with '/' and name a folder, got '$distribution_assets_path'"
+	echo ""
+	echo "  🔧 How to fix:"
+	echo "    • Set distribution.gcp_assets_path to the build's assets folder, e.g. /assets/"
+	echo ""
+	exit 1
+fi
+
+distribution_shared_assets=$(echo "$CONTEXT" | jq -r '
+	(.providers["scope-configurations"].distribution.gcp_shared_assets // false)
+	| if . == true or . == "true" then "true" else "false" end')
+if [ "${STATIC_FILES_SHARED_ASSETS:-}" = "true" ]; then
+	distribution_shared_assets="true"
+fi
+
+# Seconds between the two invalidations of a deployment: longer than the URL
+# map propagation (a few minutes). 0 sends only the first one.
+distribution_invalidation_delay=$(echo "$CONTEXT" | jq -r '.providers["scope-configurations"].distribution.gcp_invalidation_delay // empty')
+distribution_invalidation_delay="${distribution_invalidation_delay:-${STATIC_FILES_INVALIDATION_DELAY:-300}}"
+if ! [[ "$distribution_invalidation_delay" =~ ^[0-9]+$ ]] || [ "$distribution_invalidation_delay" -gt 1800 ]; then
+	echo ""
+	echo "   ❌ gcp_invalidation_delay must be an integer number of seconds between 0 and 1800, got '$distribution_invalidation_delay'"
+	echo ""
+	echo "  🔧 How to fix:"
+	echo "    • Set distribution.gcp_invalidation_delay in the scope-configurations provider"
+	echo ""
+	exit 1
+fi
+distribution_invalidation_delay=$((10#$distribution_invalidation_delay))
+
+echo "   ✅ assets_path=$distribution_assets_path shared_assets=$distribution_shared_assets invalidation_delay=$distribution_invalidation_delay"
+
 # The cache invalidation runs from the composed module directory, so it gets
 # the REST helper's absolute path.
 distribution_gcp_api="$(cd "$SCRIPT_DIR/../../../utils" && pwd)/gcp_api"
@@ -149,13 +192,19 @@ TOFU_VARIABLES=$(echo "$TOFU_VARIABLES" | jq \
 	--argjson default_ttl "$distribution_default_ttl" \
 	--argjson client_ttl "$distribution_client_ttl" \
 	--arg gcp_api "$distribution_gcp_api" \
+	--arg assets_path "$distribution_assets_path" \
+	--argjson shared_assets "$distribution_shared_assets" \
+	--argjson invalidation_delay "$distribution_invalidation_delay" \
 	'. + {
     distribution_bucket_name: $bucket_name,
     distribution_app_name: $app_name,
     distribution_path_prefix: $path_prefix,
     distribution_default_ttl: $default_ttl,
     distribution_client_ttl: $client_ttl,
-    distribution_gcp_api: $gcp_api
+    distribution_gcp_api: $gcp_api,
+    distribution_assets_path: $assets_path,
+    distribution_shared_assets: $shared_assets,
+    distribution_invalidation_delay: $invalidation_delay
   }')
 
 echo ""

@@ -216,7 +216,10 @@ set_distribution() {
     "distribution_path_prefix": "/frontends/123/456",
     "distribution_default_ttl": 3600,
     "distribution_client_ttl": 60,
-    "distribution_gcp_api": $gcp_api
+    "distribution_gcp_api": $gcp_api,
+    "distribution_assets_path": "/assets/",
+    "distribution_shared_assets": false,
+    "distribution_invalidation_delay": 300
   }')
 
   assert_json_equal "$TOFU_VARIABLES" "$expected" "TOFU_VARIABLES"
@@ -248,3 +251,51 @@ set_distribution() {
 
   assert_equal "$MODULES_TO_USE" "existing/module,$PROJECT_DIR/distribution/cloud_cdn/modules"
 }
+
+# =============================================================================
+# Test: Assets path, shared assets and invalidation delay
+# =============================================================================
+@test "Should take the assets path, shared assets and delay from the configuration" {
+  set_distribution '{"gcp_assets_path": "/static/", "gcp_shared_assets": true, "gcp_invalidation_delay": 240}'
+
+  run_cloud_cdn_setup
+
+  assert_equal "$(echo "$TOFU_VARIABLES" | jq -r .distribution_assets_path)" "/static/"
+  assert_equal "$(echo "$TOFU_VARIABLES" | jq '.distribution_shared_assets')" "true"
+  assert_equal "$(echo "$TOFU_VARIABLES" | jq '.distribution_invalidation_delay')" "240"
+}
+
+@test "Should accept shared assets as a string" {
+  set_distribution '{"gcp_shared_assets": "true"}'
+
+  run_cloud_cdn_setup
+
+  assert_equal "$(echo "$TOFU_VARIABLES" | jq '.distribution_shared_assets')" "true"
+}
+
+@test "Should reject an assets path that does not end with a slash" {
+  set_distribution '{"gcp_assets_path": "/assets"}'
+
+  run source "$SCRIPT_PATH"
+
+  assert_equal "$status" "1"
+  assert_contains "$output" "❌ gcp_assets_path must start and end with '/'"
+}
+
+@test "Should reject an invalidation delay over 30 minutes" {
+  set_distribution '{"gcp_invalidation_delay": 3600}'
+
+  run source "$SCRIPT_PATH"
+
+  assert_equal "$status" "1"
+  assert_contains "$output" "❌ gcp_invalidation_delay must be an integer number of seconds between 0 and 1800"
+}
+
+@test "Should allow a single invalidation with a zero delay" {
+  set_distribution '{"gcp_invalidation_delay": 0}'
+
+  run_cloud_cdn_setup
+
+  assert_equal "$(echo "$TOFU_VARIABLES" | jq '.distribution_invalidation_delay')" "0"
+}
+

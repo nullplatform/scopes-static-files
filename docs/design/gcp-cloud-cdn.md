@@ -144,6 +144,54 @@ optimization. Configurable: `distribution.gcp_default_ttl` (edge, default
 a new `index.html` reaches browsers soon after a deployment. Per-path behaviors
 (as CloudFront `behaviors`) are out of v1.
 
+**Deployments without a broken page.** Cloud CDN keys its cache on the
+request URL, not on the rewritten path, and a URL map change takes minutes to
+reach every edge. Found on a real deployment: the invalidation sent with the
+URL map change finished in 0.2 s, edges still on the old map cached the
+previous `index.html` again (for the edge TTL), and once the new map arrived
+that page asked for a CSS file the new build does not have; the SPA fallback
+answered it with `index.html` (200, `text/html`) and the page lost its styles.
+Three measures:
+
+- **Assets route without the SPA fallback.** A first route rule matches
+  `distribution.gcp_assets_path` (default `/assets/`); the SPA fallback is a
+  `custom_error_response_policy` of the build route only, so a missing asset is
+  a 404 and is never cached as HTML.
+- **Shared assets** (`distribution.gcp_shared_assets`, off by default). The
+  assets route rewrites to the application's folder, the build prefix's parent
+  (`frontends/<app>/assets/`), which keeps every build's fingerprinted files.
+  An `index.html` of the previous build keeps finding its files while a
+  deployment propagates, so the page never loses its styles. CI uploads the
+  assets there as well as into the build; a bucket lifecycle rule can expire
+  old ones.
+- **Second invalidation** after `distribution.gcp_invalidation_delay` (default
+  300 s), once the URL map change has reached every edge. It removes what was
+  cached from the old map; the deployment takes that much longer.
+
+**Deployments without a broken page.** Cloud CDN keys its cache on the
+request URL, not on the rewritten path, and a URL map change takes minutes to
+reach every edge. Found on a real deployment: the invalidation sent with the
+URL map change finished in 0.2 s, edges still on the old map cached the
+previous `index.html` again (for the edge TTL), and once the new map arrived
+that page asked for a CSS file the new build does not have; the SPA fallback
+answered it with `index.html` (200, `text/html`) and the page lost its styles.
+Three measures:
+
+- **Assets route without the SPA fallback.** A first route rule matches
+  `distribution.gcp_assets_path` (default `/assets/`); the SPA fallback is a
+  `custom_error_response_policy` of the build route only, so a missing asset is
+  a 404 and is never cached as HTML.
+- **Shared assets** (`distribution.gcp_shared_assets`, off by default). The
+  assets route rewrites to the application's folder, the build prefix's parent
+  (`frontends/<app>/assets/`), which keeps every build's fingerprinted files.
+  An `index.html` of the previous build keeps finding its files while a
+  deployment propagates, so the page never loses its styles. CI uploads the
+  assets there as well as into the build; a bucket lifecycle rule can expire
+  old ones.
+- **Second invalidation** after `distribution.gcp_invalidation_delay` (default
+  300 s), once the URL map change has reached every edge. It removes what was
+  cached from the old map; the deployment takes that much longer.
+
 Private Bucket Access is a grant on the shared bucket, so it lives in
 `specs/requirements/gcp`, not in the scope: a per-scope grant would revoke
 every scope's access when one scope is deleted.
