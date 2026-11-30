@@ -1,0 +1,85 @@
+#!/bin/bash
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/../../scripts/get_config_value"
+
+echo "🔍 Validating GCP provider configuration..."
+echo ""
+
+missing_vars=()
+
+GCP_PROJECT=$(get_config_value \
+	--provider '.providers["scope-configurations"].provider.gcp_project' \
+	--env GCP_PROJECT)
+if [ -z "$GCP_PROJECT" ]; then
+	echo "   ❌ gcp_project is missing"
+	missing_vars+=("gcp_project")
+else
+	echo "   ✅ gcp_project=$GCP_PROJECT"
+fi
+
+GCP_REGION=$(get_config_value \
+	--provider '.providers["scope-configurations"].provider.gcp_region' \
+	--env GCP_REGION)
+if [ -z "$GCP_REGION" ]; then
+	echo "   ❌ gcp_region is missing"
+	missing_vars+=("gcp_region")
+else
+	echo "   ✅ gcp_region=$GCP_REGION"
+fi
+
+TOFU_PROVIDER_BUCKET=$(get_config_value \
+	--provider '.providers["scope-configurations"].provider.gcp_state_bucket' \
+	--env TOFU_PROVIDER_BUCKET)
+if [ -z "$TOFU_PROVIDER_BUCKET" ]; then
+	echo "   ❌ gcp_state_bucket is missing"
+	missing_vars+=("gcp_state_bucket")
+else
+	echo "   ✅ gcp_state_bucket=$TOFU_PROVIDER_BUCKET"
+fi
+
+if [ ${#missing_vars[@]} -gt 0 ]; then
+	echo ""
+	echo "  💡 Possible causes:"
+	echo "    • The scope-configurations provider is missing these fields"
+	echo ""
+	echo "  🔧 How to fix:"
+	echo "    Set the missing field(s) in the scope-configurations provider:"
+	for var in "${missing_vars[@]}"; do
+		echo "      • provider.$var"
+	done
+	echo "    Or set the equivalent environment variable in the agent Helm installation"
+	echo ""
+	exit 1
+fi
+
+echo ""
+echo "✨ GCP provider configured successfully"
+echo ""
+
+# Credentials: none here. The worker runs as the agent's Kubernetes service
+# account and the google provider and the gcs backend get a token through
+# Workload Identity (Application Default Credentials, from the metadata server).
+
+RESOURCE_TAGS_JSON=${RESOURCE_TAGS_JSON:-"{}"}
+
+TOFU_VARIABLES=$(echo "$TOFU_VARIABLES" | jq \
+	--arg project "$GCP_PROJECT" \
+	--arg region "$GCP_REGION" \
+	--arg state_bucket "$TOFU_PROVIDER_BUCKET" \
+	--argjson resource_tags_json "$RESOURCE_TAGS_JSON" \
+	'. + {gcp_provider: {project: $project, region: $region, state_bucket: $state_bucket}, provider_resource_tags_json: $resource_tags_json}')
+
+# The state key itself is set by build_context (as the gcs backend's prefix).
+TOFU_INIT_VARIABLES="$TOFU_INIT_VARIABLES -backend-config=bucket=$TOFU_PROVIDER_BUCKET"
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+module_name="${script_dir}/modules"
+
+if [[ -n $MODULES_TO_USE ]]; then
+  MODULES_TO_USE="$MODULES_TO_USE,$module_name"
+else
+  MODULES_TO_USE="$module_name"
+fi

@@ -60,6 +60,29 @@
             ]
           }
         }
+      },
+      "else": {
+        "if": {
+          "properties": {
+            "cloud_provider": {
+              "const": "gcp"
+            }
+          },
+          "required": [
+            "cloud_provider"
+          ]
+        },
+        "then": {
+          "properties": {
+            "provider": {
+              "required": [
+                "gcp_project",
+                "gcp_region",
+                "gcp_state_bucket"
+              ]
+            }
+          }
+        }
       }
     },
     "properties": {
@@ -75,6 +98,10 @@
           {
             "const": "azure",
             "title": "Microsoft Azure"
+          },
+          {
+            "const": "gcp",
+            "title": "Google Cloud"
           }
         ],
         "default": "aws"
@@ -247,6 +274,23 @@
                 "title": "Storage account key"
               }
             ]
+          },
+          "gcp_project": {
+            "type": "string",
+            "title": "GCP Project ID",
+            "description": "ID of the Google Cloud project where resources will be deployed",
+            "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+          },
+          "gcp_region": {
+            "type": "string",
+            "title": "GCP Region",
+            "description": "Google Cloud region for regional resources, for example us-east1 or southamerica-east1. The load balancer and Cloud CDN are global.",
+            "pattern": "^[a-z]+-[a-z]+[0-9]+$"
+          },
+          "gcp_state_bucket": {
+            "type": "string",
+            "title": "GCS State Bucket",
+            "description": "Cloud Storage bucket name for storing OpenTofu state (the gcs backend locks natively)"
           }
         },
         "description": "Cloud provider settings, credentials, and state backend"
@@ -1001,6 +1045,69 @@
                   "options": {
                     "format": "radio-cards"
                   }
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Label",
+                  "text": "> **ℹ️ Agent Credentials (Workload Identity)**\n\nThe nullplatform agent authenticates through GKE Workload Identity: no keys. The scope worker runs as the agent's Kubernetes service account, and these roles are granted to that principal (`principal://…/subject/ns/<agent namespace>/sa/<agent service account>`):\n\n- **Compute** — global address, backend bucket, URL map (including cache invalidation), target HTTPS proxy and global forwarding rule\n- **Certificate Manager** — DNS authorization, certificate and certificate map\n- **Cloud DNS** — record management on the public managed zone\n- **Cloud Storage** — object admin on the state bucket, read on the assets bucket\n\nThe load balancer reads the assets bucket through Private Bucket Access: grant `roles/storage.objectViewer` on it to `service-<project number>@https-lb.iam.gserviceaccount.com`. The `static-files/specs/requirements/gcp` module grants all of the above.\n\n**Prerequisites per environment:** a Cloud DNS public zone, a private assets bucket and a state bucket, and the `compute`, `certificatemanager` and `dns` APIs enabled.",
+                  "options": {
+                    "format": "markdown"
+                  }
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/provider/properties/gcp_project"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/provider/properties/gcp_region"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/provider/properties/gcp_state_bucket"
                 }
               ]
             },

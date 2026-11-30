@@ -74,12 +74,14 @@ registers the module. The old stub reads `GCP_PROJECT`, `GCP_REGION` and
 removed.
 
 - Inputs: `provider.gcp_project`, `provider.gcp_region`,
-  `provider.gcp_state_bucket` (env fallbacks `GCP_PROJECT`, `GCP_REGION`,
-  `GCP_STATE_BUCKET`).
+  `provider.gcp_state_bucket` (env fallbacks `GCP_PROJECT`, `GCP_REGION` and
+  `TOFU_PROVIDER_BUCKET`, the same state-bucket variable as AWS).
 - `gcp_provider = { project, region, state_bucket }`, plus
   `provider_resource_tags_json` turned into GCP labels (lowercase keys and
   values, 63 characters).
-- `backend "gcs" {}` with `-backend-config=bucket=` and `-backend-config=prefix=`.
+- `backend "gcs" {}` with `-backend-config=bucket=` from the setup and the state key as
+  `-backend-config=prefix=` from `build_context`, which keeps `key=` for the s3 and
+  azurerm backends (gcs rejects `key`).
 - Credentials: none in the scope. The worker runs as the agent's Kubernetes
   service account and the google provider gets a token through Workload
   Identity (Application Default Credentials). `utils/assume_role_step` already
