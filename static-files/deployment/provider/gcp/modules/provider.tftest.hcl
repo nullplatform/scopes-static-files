@@ -101,3 +101,29 @@ run "invalid_tags_are_normalized" {
     error_message = "Keys that do not start with a letter should be dropped"
   }
 }
+
+# =============================================================================
+# Test: Tags without a value are dropped (deployment_id on scope actions)
+# =============================================================================
+run "null_tags_are_dropped" {
+  command = plan
+
+  variables {
+    provider_resource_tags_json = {
+      nullplatform  = "true"
+      scope_id      = "1043496024"
+      deployment_id = null
+    }
+  }
+
+  assert {
+    condition     = !contains(keys(local.provider_labels), "deployment_id")
+    error_message = "A tag without a value should not become a label"
+  }
+
+  assert {
+    condition     = local.provider_labels["scope_id"] == "1043496024"
+    error_message = "The other tags should still become labels"
+  }
+}
+
