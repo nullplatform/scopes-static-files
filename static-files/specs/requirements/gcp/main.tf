@@ -121,14 +121,6 @@ resource "google_storage_bucket_iam_member" "state" {
   }
 }
 
-# The backend bucket references the assets bucket by name; read access to its
-# metadata lets the API validate it.
-resource "google_storage_bucket_iam_member" "assets_agent" {
-  bucket = var.assets_bucket
-  role   = "roles/storage.legacyBucketReader"
-  member = local.agent_member
-}
-
 # -----------------------------------------------------------------------------
 # Private Bucket Access: the load balancer reads the private assets bucket as
 # its service agent. Shared by every scope, so it lives here and not in the

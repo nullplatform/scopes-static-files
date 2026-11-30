@@ -30,7 +30,7 @@ run "creates_an_a_record_for_an_ip" {
   }
 
   assert {
-    condition     = google_dns_record_set.a[0].rrdatas == tolist(["34.111.66.60"])
+    condition     = google_dns_record_set.a[0].rrdatas == tolist(["203.0.113.10"])
     error_message = "The A record should point at the distribution IP"
   }
 

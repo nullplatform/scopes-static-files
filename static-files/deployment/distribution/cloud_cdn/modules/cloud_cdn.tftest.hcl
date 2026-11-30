@@ -8,7 +8,7 @@ mock_provider "google" {
   mock_resource "google_compute_global_address" {
     defaults = {
       id      = "projects/my-project/global/addresses/sf-automation-development-tools-7"
-      address = "34.111.66.60"
+      address = "203.0.113.10"
     }
   }
 
@@ -250,7 +250,7 @@ run "exports_an_a_record_target" {
   }
 
   assert {
-    condition     = local.distribution_target_domain == "34.111.66.60" && local.distribution_record_type == "A"
+    condition     = local.distribution_target_domain == "203.0.113.10" && local.distribution_record_type == "A"
     error_message = "The network layer should get an A record to the global address"
   }
 

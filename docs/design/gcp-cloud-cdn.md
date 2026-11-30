@@ -4,8 +4,8 @@ Design for serving static-files scopes on GCP, with a Cloud Storage bucket as
 the origin and a global external Application Load Balancer with Cloud CDN as
 the CDN. It adds the `gcp` cloud provider next to `aws` and `azure`.
 
-Status: **proposal (draft)**, not approved, not implemented. Topology analysis:
-https://claude.ai/artifact/7bGQeTnjbw5Bsng7yTmywq
+Status: **implemented**: provider, network and distribution layers,
+requirements module and scope configuration.
 
 ## Why
 
@@ -186,7 +186,6 @@ agent's Kubernetes service account through Workload Identity Federation:
 - `roles/dns.admin` on the managed zone only.
 - `roles/storage.objectAdmin` on the state bucket, conditioned to the
   `nullplatform/scopes/static-files/` prefix.
-- `roles/storage.legacyBucketReader` on the assets bucket.
 
 And **Private Bucket Access**: `roles/storage.objectViewer` on the assets bucket
 for `service-<project number>@https-lb.iam.gserviceaccount.com`. That agent
@@ -241,7 +240,7 @@ A throwaway stack on a test project, one scope's chain with a private bucket:
 |---|---|---|
 | 1 | Rewrite and SPA fallback on a backend bucket | **Works**, with the rewrite on a `prefix_match = "/"` route rule (see the URL map row). `/` and unknown paths serve the build's `index.html` with 200, existing files are served as is, and a missing file (`/assets/missing.js`) also gets `index.html` with 200. |
 | 2 | Private assets bucket | **Works with Private Bucket Access**: `objectViewer` for the `https-lb` service agent plus `FORCE_CACHE_ALL`. Without it, GCS answers 403 `AccessDenied` through the load balancer. Granting `cloud-cdn-fill` does not help. The grant took about 30 s to apply. |
-| 3 | `gs://` asset URLs | **Not tested.** The OpenAPI spec declares `url` as `format: uri` with no scheme list, so `gs://` is valid per spec. Confirm with a real `POST /asset`. |
+| 3 | `gs://` asset URLs | **Accepted** by the nullplatform API on `bundle` assets. |
 | 4 | Certificate timing | Certificate Manager with DNS authorization: **active about 4 to 5 minutes** after the apply. Creating it on `scope-apply` leaves it ready before the first deployment. |
 | — | Deployment (prefix change + invalidation) | The apply and the invalidation request took 43 s. **The new build was served everywhere after about 3 min 20 s**, while some requests still got the old build. A deployment is not instant. |
 

@@ -15,7 +15,7 @@ variables {
 
   provider_resource_tags_json = {
     nullplatform  = "true"
-    account       = "playground"
+    account       = "my-account"
     application   = "my-app"
     scope_id      = "1234567"
     deployment_id = ""
@@ -51,7 +51,7 @@ run "valid_tags_are_kept_as_labels" {
   command = plan
 
   assert {
-    condition     = local.provider_labels["account"] == "playground"
+    condition     = local.provider_labels["account"] == "my-account"
     error_message = "A valid tag value should be kept as is"
   }
 

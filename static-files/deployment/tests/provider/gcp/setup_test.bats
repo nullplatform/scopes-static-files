@@ -162,7 +162,7 @@ run_gcp_setup() {
 }
 
 @test "Should add provider_resource_tags_json to TOFU_VARIABLES" {
-	export RESOURCE_TAGS_JSON='{"nullplatform": "true", "account": "playground"}'
+	export RESOURCE_TAGS_JSON='{"nullplatform": "true", "account": "my-account"}'
 
 	run_gcp_setup
 
@@ -175,7 +175,7 @@ run_gcp_setup() {
 	"region": "us-east1",
 	"state_bucket": "my-terraform-state-bucket"
 	},
-	"provider_resource_tags_json": {"nullplatform": "true", "account": "playground"}
+	"provider_resource_tags_json": {"nullplatform": "true", "account": "my-account"}
 	}'
 
 	assert_json_equal "$TOFU_VARIABLES" "$expected" "TOFU_VARIABLES"

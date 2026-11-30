@@ -13,15 +13,15 @@ mock_provider "google" {
 
   mock_resource "google_project_iam_custom_role" {
     defaults = {
-      id   = "projects/my-project/roles/bna_cluster_npStaticFilesCompute"
-      name = "projects/my-project/roles/bna_cluster_npStaticFilesCompute"
+      id   = "projects/my-project/roles/my_cluster_npStaticFilesCompute"
+      name = "projects/my-project/roles/my_cluster_npStaticFilesCompute"
     }
   }
 }
 
 variables {
   project_id    = "my-project"
-  name_prefix   = "bna-cluster"
+  name_prefix   = "my-cluster"
   state_bucket  = "my-state"
   assets_bucket = "my-assets"
   dns_zone_name = "example-com"
@@ -40,7 +40,6 @@ run "grants_go_to_the_agent_workload_identity_principal" {
       google_project_iam_member.certificate_manager.member == local.agent_member,
       google_dns_managed_zone_iam_member.agent.member == local.agent_member,
       google_storage_bucket_iam_member.state.member == local.agent_member,
-      google_storage_bucket_iam_member.assets_agent.member == local.agent_member,
     ])
     error_message = "Every agent grant should use the same principal"
   }
@@ -50,7 +49,7 @@ run "custom_role_id_is_derived_from_the_prefix" {
   command = plan
 
   assert {
-    condition     = google_project_iam_custom_role.compute.role_id == "bna_cluster_npStaticFilesCompute"
+    condition     = google_project_iam_custom_role.compute.role_id == "my_cluster_npStaticFilesCompute"
     error_message = "The custom role id should come from name_prefix (hyphens become underscores), never a fixed name"
   }
 

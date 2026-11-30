@@ -12,7 +12,7 @@
 variable "distribution_target_domain" {
   description = "Test-only: Target from the distribution layer (an IP for cloud_cdn)"
   type        = string
-  default     = "34.111.66.60"
+  default     = "203.0.113.10"
 }
 
 variable "distribution_record_type" {
