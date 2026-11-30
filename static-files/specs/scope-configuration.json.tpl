@@ -805,6 +805,28 @@
             "type": "string",
             "title": "DNS Zone Resource Group",
             "description": "Resource group containing the Azure DNS zone"
+          },
+          "gcp_network": {
+            "type": "string",
+            "title": "GCP DNS Provider",
+            "description": "DNS provider for managing records",
+            "default": "cloud_dns",
+            "oneOf": [
+              {
+                "const": "cloud_dns",
+                "title": "Cloud DNS"
+              }
+            ]
+          },
+          "gcp_dns_zone_name": {
+            "type": "string",
+            "title": "Managed Zone Name",
+            "description": "Cloud DNS public managed zone resource name, not the domain (e.g., example-com for example.com)"
+          },
+          "gcp_dns_project": {
+            "type": "string",
+            "title": "Managed Zone Project",
+            "description": "Project that holds the managed zone. Leave empty when it is the project of the provider settings."
           }
         },
         "description": "DNS and network settings"
@@ -1687,6 +1709,54 @@
                   },
                   "type": "Control",
                   "scope": "#/properties/network/properties/azure_dns_zone_resource_group"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/network/properties/gcp_network",
+                  "options": {
+                    "format": "radio-cards"
+                  }
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/network/properties/gcp_dns_zone_name"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/network/properties/gcp_dns_project"
                 }
               ]
             },

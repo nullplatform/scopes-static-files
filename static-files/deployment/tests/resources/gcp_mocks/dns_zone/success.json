@@ -1,0 +1,9 @@
+{
+  "kind": "dns#managedZone",
+  "name": "example-com",
+  "dnsName": "example.com.",
+  "description": "",
+  "id": "1234567890123456789",
+  "nameServers": ["ns-cloud-a1.googledomains.com.", "ns-cloud-a2.googledomains.com."],
+  "visibility": "public"
+}

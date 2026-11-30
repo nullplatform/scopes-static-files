@@ -90,13 +90,23 @@ removed.
 ### `network/cloud_dns`
 
 - Inputs: `network.gcp_network = "cloud_dns"`, `network.gcp_dns_zone_name` (the
-  Cloud DNS managed zone **resource name**, not the domain), optional
-  `network.gcp_dns_project` (defaults to `gcp_project`).
-- The setup reads the zone's DNS name (the domain) and sets
-  `network_subdomain = <application>-<scope>`, exactly as `route53/setup` does.
+  Cloud DNS managed zone **resource name**, not the domain; falls back to
+  `networking.public_dns_zone_name` of the `cloud-providers` provider, as Azure
+  DNS does), optional `network.gcp_dns_project` (defaults to
+  `provider.gcp_project`, then `GCP_PROJECT`).
+- The setup reads the zone through the Cloud DNS REST API with
+  `utils/gcp_api`, fails on a private zone, takes the domain from `dnsName`,
+  sets `network_subdomain = <application>-<scope>` and patches the scope's
+  domain in nullplatform (skipped on destroy), exactly as `azure_dns/setup`
+  does.
+- `utils/gcp_api`: a small REST client (`curl` + `jq`) with a token from the
+  GKE metadata server (`GCP_ACCESS_TOKEN` overrides it for local runs). The
+  worker image ships no `gcloud`, and adding it would weigh hundreds of MB.
 - Module: one `google_dns_record_set` of type `A` pointing to
-  `distribution_target_domain` (the IP), TTL 300.
-  `distribution_record_type = "A"`.
+  `distribution_target_domain` (the IP), TTL 300, or a `CNAME` when the
+  distribution says so. It exposes `network_dns_zone_name` and
+  `network_dns_project` as locals for the certificate's DNS authorization
+  record.
 
 ### `distribution/cloud_cdn`
 
