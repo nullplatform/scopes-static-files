@@ -43,10 +43,7 @@ This module provides infrastructure-as-code for deploying static files applicati
 │  Implementations:   Implementations:   Implementations:         │
 │  • aws              • route53          • cloudfront             │
 │  • azure            • azure_dns        • front-door             │
-│  • gcp              • cloud_dns        • amplify                │
-│                                        • firebase               │
-│                                        • gcs-cdn                │
-│                                        • static-web-apps        │
+│  • gcp              • cloud_dns        • cloud_cdn              │
 └─────────────────────────────────────────────────────────────────┘
                               │
                               ▼
@@ -77,8 +74,9 @@ new layer implementations, see the sections below.
 > and the parallel `aws_*` / `azure_*` fields in its schema). The pre-requisites,
 > Terraform example, and IAM guidance in the sections below are currently
 > **AWS-only** — they were written from a concrete AWS installation. If you
-> install on Azure (or GCP, once supported) and want to contribute the
-> equivalent sections, they are welcome.
+> install on Azure and want to contribute the equivalent sections, they are
+> welcome. For GCP, see [`specs/requirements/gcp`](specs/requirements/gcp/README.md)
+> and [`docs/design/gcp-cloud-cdn.md`](../docs/design/gcp-cloud-cdn.md).
 
 ### Pre-requisites
 
@@ -532,9 +530,9 @@ variable "aws_provider" {
 # GCP
 variable "gcp_provider" {
   type = object({
-    project = string
-    region  = string
-    bucket  = string
+    project      = string
+    region       = string
+    state_bucket = string
   })
 }
 ```
@@ -955,16 +953,20 @@ export TOFU_PROVIDER_CONTAINER=tfstate
 #### GCP
 ```bash
 export TOFU_PROVIDER=gcp
-export GOOGLE_PROJECT=my-project
-export GOOGLE_REGION=us-central1
+export GCP_PROJECT=my-project
+export GCP_REGION=us-east1
 export TOFU_PROVIDER_BUCKET=my-state-bucket
+export GCP_ASSETS_BUCKET=my-frontend-builds
+# Credentials: Application Default Credentials (gcloud auth application-default
+# login). utils/gcp_api uses GCP_ACCESS_TOKEN when set instead of the GKE
+# metadata server: export GCP_ACCESS_TOKEN=$(gcloud auth print-access-token)
 ```
 
 ### Layer Selection
 
 ```bash
 export NETWORK_LAYER=route53        # or: azure_dns, cloud_dns
-export DISTRIBUTION_LAYER=cloudfront # or: front-door
+export DISTRIBUTION_LAYER=cloudfront # or: front-door, cloud_cdn
 export SECURITY_LAYER=none           # or: waf (CloudFront only)
 ```
 

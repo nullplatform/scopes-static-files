@@ -29,7 +29,7 @@ Installing it touches the same three layers as registering a scope yourself, and
 
 | Layer | What | Module |
 |---|---|---|
-| infrastructure (cloud credentials) | On AWS, the permissions role the agent assumes; on Azure, the Front Door profile, the optional WAF policy and the role assignments of the agent identity | [`static-files/specs/requirements/aws`](./static-files/specs/requirements/aws), [`static-files/specs/requirements/azure`](./static-files/specs/requirements/azure) |
+| infrastructure (cloud credentials) | On AWS, the permissions role the agent assumes; on Azure, the Front Door profile, the optional WAF policy and the role assignments of the agent identity; on GCP, the agent identity's roles (Workload Identity) and the load balancer's read access to the assets bucket | [`static-files/specs/requirements/aws`](./static-files/specs/requirements/aws), [`static-files/specs/requirements/azure`](./static-files/specs/requirements/azure), [`static-files/specs/requirements/gcp`](./static-files/specs/requirements/gcp) |
 | nullplatform (nullplatform API key) | The installation of the package, the scope type, the NRN settings and the scope-configuration schema | tofu-modules' `scope_package_installation` |
 | bindings | The agent channel, the role under selector `static-files` in your IAM provider, and the scope's settings | tofu-modules' `scope_definition_agent_association`, your providers |
 
@@ -52,6 +52,12 @@ module "static_files_requirements" {
 #
 # Azure: static-files/specs/requirements/azure instead (Front Door, WAF, role
 # assignments); its outputs feed the scope settings below.
+#
+# GCP: static-files/specs/requirements/gcp instead (the agent identity's roles
+# through Workload Identity, and Private Bucket Access for the load balancer).
+# Its scope_configuration output is the provider config's attributes, plus
+# provider.gcp_region. GCP needs no IAM provider entry: there is no role to
+# assume.
 
 # ── nullplatform layer ───────────────────────────────────────────────
 module "static_files" {
@@ -141,10 +147,7 @@ Every release publishes the new revision from this repository ([`static-files/pu
 │  Implementations:   Implementations:   Implementations:         │
 │  • aws              • route53          • cloudfront             │
 │  • azure            • azure_dns        • front-door             │
-│  • gcp              • cloud_dns        • amplify                │
-│                                        • firebase               │
-│                                        • gcs-cdn                │
-│                                        • static-web-apps        │
+│  • gcp              • cloud_dns        • cloud_cdn              │
 └─────────────────────────────────────────────────────────────────┘
                               │
                               ▼
@@ -258,9 +261,9 @@ variable "aws_provider" {
 # GCP
 variable "gcp_provider" {
   type = object({
-    project = string
-    region  = string
-    bucket  = string
+    project      = string
+    region       = string
+    state_bucket = string
   })
 }
 ```
@@ -805,16 +808,20 @@ export TOFU_PROVIDER_CONTAINER=tfstate
 #### GCP
 ```bash
 export TOFU_PROVIDER=gcp
-export GOOGLE_PROJECT=my-project
-export GOOGLE_REGION=us-central1
+export GCP_PROJECT=my-project
+export GCP_REGION=us-east1
 export TOFU_PROVIDER_BUCKET=my-state-bucket
+export GCP_ASSETS_BUCKET=my-frontend-builds
+# Credentials: Application Default Credentials (gcloud auth application-default
+# login). utils/gcp_api uses GCP_ACCESS_TOKEN when set instead of the GKE
+# metadata server: export GCP_ACCESS_TOKEN=$(gcloud auth print-access-token)
 ```
 
 ### Layer Selection
 
 ```bash
 export NETWORK_LAYER=route53        # or: azure_dns, cloud_dns
-export DISTRIBUTION_LAYER=cloudfront # or: front-door
+export DISTRIBUTION_LAYER=cloudfront # or: front-door, cloud_cdn
 ```
 
 ---
