@@ -212,9 +212,13 @@ account key; that is the customer's choice and not part of the scope.
 
 ## Other changes
 
-- `deployment/instance/list_instances`: a `gcp` branch that reports the
-  scope's forwarding rule and IP (today it calls `aws cloudfront
-  list-distributions`). Logs and metrics are not cloud-specific.
+- `deployment/instance/list_instances`: for now a **placeholder** on `gcp`:
+  one `Running` instance named after the scope's load balancer, without
+  calling the API. The full version would find the forwarding rule by the
+  `scope_id` label, report `Pending` until the certificate is `ACTIVE`, and
+  show the IP, the domain and the build prefix being served (it needs
+  `compute.globalForwardingRules.list` in the requirements role). Logs and
+  metrics are not cloud-specific.
 - Worker image: no new CLI. `curl` and `jq` already cover the invalidation and
   the setup checks.
 - README: replace the aspirational `gcp`, `cloud_dns`, `gcs-cdn` names with

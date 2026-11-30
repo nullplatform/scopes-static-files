@@ -2,7 +2,8 @@
 # List the scope's instances.
 #
 # A static scope runs no pods: what serves traffic is the CloudFront
-# distribution, so that is the single instance it reports. The platform reads
+# distribution (AWS) or the load balancer (GCP), so that is the single
+# instance it reports. The platform reads
 # this list to show the scope's instances and to tell whether a blue/green
 # deployment is healthy enough to switch traffic onto it.
 
@@ -18,6 +19,26 @@ if [ -z "${DISTRIBUTION_APP_NAME:-}" ]; then
 	echo "    • Check that the build_context step ran before this one" >&2
 	echo "" >&2
 	exit 1
+fi
+
+# GCP (cloud_cdn): placeholder until the load balancer is listed for real.
+# It reports the scope's load balancer as one running instance, named like
+# the distribution layer names its resources, without calling the API.
+cloud_provider=$(echo "${CONTEXT:-}" | jq -r '.providers["scope-configurations"].cloud_provider // empty' 2>/dev/null)
+cloud_provider="${cloud_provider:-${TOFU_PROVIDER:-}}"
+
+if [ "$cloud_provider" = "gcp" ]; then
+	jq -n --arg name "sf-${DISTRIBUTION_APP_NAME}" '{
+		results: [
+			{
+				id: $name,
+				selector: { load_balancer: $name },
+				state: "Running",
+				details: { note: "Placeholder: the GCP load balancer is not queried yet" }
+			}
+		]
+	}'
+	exit 0
 fi
 
 distributions=$(aws cloudfront list-distributions 2>/dev/null || echo '{}')

@@ -110,6 +110,29 @@ run_list_instances() {
   assert_equal "$(echo "$output" | jq -r '.results | length')" "0"
 }
 
+@test "Should report a placeholder running instance on GCP without calling AWS" {
+  export CONTEXT='{"providers": {"scope-configurations": {"cloud_provider": "gcp"}}}'
+  aws() { echo "aws must not be called on GCP" >&2; return 1; }
+  export -f aws
+
+  run source "$SCRIPT_PATH"
+
+  assert_equal "$status" "0"
+  assert_equal "$(echo "$output" | jq -r '.results | length')" "1"
+  assert_equal "$(echo "$output" | jq -r '.results[0].id')" "sf-automation-development-tools-7"
+  assert_equal "$(echo "$output" | jq -r '.results[0].state')" "Running"
+}
+
+@test "Should take the cloud provider from TOFU_PROVIDER when the context has none" {
+  export CONTEXT='{}'
+  export TOFU_PROVIDER="gcp"
+
+  run source "$SCRIPT_PATH"
+
+  assert_equal "$status" "0"
+  assert_equal "$(echo "$output" | jq -r '.results[0].state')" "Running"
+}
+
 @test "Should fail when the app name is missing" {
   unset DISTRIBUTION_APP_NAME
 
