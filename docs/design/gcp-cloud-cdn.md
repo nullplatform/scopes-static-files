@@ -254,6 +254,45 @@ A throwaway stack on a test project, one scope's chain with a private bucket:
 - Integration: GCP mocks next to `aws_mocks` and `azure_mocks`.
 - `resolve_tofu_action`: the four `cloud_cdn` rows.
 
+## Future work: canary and A/B releases
+
+Today a deployment moves the URL map's rewrite to the new build at once: one
+build serves at a time. The global external Application Load Balancer can
+split traffic, so a gradual release is possible. Three options, from the
+least to the most integrated:
+
+1. **Weight-based split.** A route rule's `weightedBackendServices` splits
+   requests between services by weight (90/10, 50/50). The weight is between
+   backend services, not between prefixes, and the prefix rewrite belongs to
+   the route, not the backend: two builds would need two backend buckets, each
+   serving its own bucket, or the builds copied to fixed per-color prefixes
+   (`/.../blue/`, `/.../green/`). A per-request split also mixes versions in a
+   single-page app (the `index.html` of one build, the JavaScript of the
+   other), so it needs session affinity.
+2. **Rule-based variant (header, cookie or query string).** A higher-priority
+   route rule matches `headerMatches` (a cookie such as `np-variant=b`, or an
+   `X-Variant: b` header) or `queryParameterMatches`, and rewrites to the
+   prefix of build B; everything else keeps the default rewrite to build A.
+   Each rule has its own rewrite, so this works with **one backend bucket and
+   two prefixes**, no copies, and a user stays on one variant. The cookie is
+   set by the application or an experimentation layer (A/B), carried only by
+   internal users (internal canary), or assigned at random on the first visit
+   by the application (a real percentage).
+3. **Integrated with the scope's blue-green actions.** The scope already
+   exposes `start-blue-green`, `finalize-blue-green` and `rollback-deployment`;
+   on GCP `start-blue-green` currently deploys like `start-initial`. The
+   `cloud_cdn` layer could add option 2's rule with the new build as variant B
+   on `start-blue-green`, move the default rewrite to it on `finalize`, and
+   drop the rule on `rollback`. The gradual release then follows the
+   platform's deployment flow (steps and buttons in the UI) instead of manual
+   load balancer edits.
+
+**Suggested path:** option 2 wired as in option 3, a blue-green where the new
+build is served by cookie or header. It covers internal canaries and A/B tests
+with the current single-bucket layout and the existing lifecycle. A real
+percentage can come later from the application assigning the cookie at
+random, which avoids option 1's mixed versions.
+
 ## Migration
 
 None. GCP is new; AWS and Azure scopes are untouched.
