@@ -197,6 +197,18 @@ placeholder backend bucket (no CDN, no URL map, no cost) before the grant;
 APIs (`compute`, `certificatemanager`, `dns`) only with `enable_apis = true`.
 Its `scope_configuration` output maps one to one to the scope configuration.
 
+## Asset name
+
+A deployment picks the asset to serve by `scope.asset_name` among the assets
+of the release's build, and the UI refuses to deploy a scope without one
+("Asset name is required"). The platform leaves it `null` for agent-backed
+scope types, so the deployment workflow ends with `ensure_asset_name`: on
+`scope-apply`, after a successful `tofu`, it sets the scope's asset name to
+`STATIC_FILES_ASSET_NAME` (default `main`) unless it already has one. It never
+overwrites a name, and a failure only warns: the scope's resources are already
+in place and the name can be set from the scope's settings. It applies to AWS
+and Azure too.
+
 ## Asset publishing
 
 The CI uploads the bundle and registers the asset itself, as on AWS and Azure:

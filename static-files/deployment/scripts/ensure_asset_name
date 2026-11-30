@@ -1,0 +1,72 @@
+#!/bin/bash
+# =============================================================================
+# Give a new scope its asset_name.
+#
+# A deployment resolves the asset to serve by scope.asset_name among the
+# assets of the release's build, and the UI refuses to deploy a scope without
+# one ("Asset name is required"). The platform does not fill it for agent-backed
+# scope types, so a static files scope was born with asset_name = null. On
+# scope-apply this step sets it, unless it already has one: CI publishes the
+# bundle as "main" by default (STATIC_FILES_ASSET_NAME overrides it).
+#
+# A failure here does not fail the scope: its resources are already in place,
+# and the name can be set by hand from the scope's settings.
+# =============================================================================
+
+set -uo pipefail
+
+if [ "${STATIC_FILES_PHASE:-}" != "scope-apply" ]; then
+	# Sourced by the engine or by tests, executed by hand: works either way.
+	# shellcheck disable=SC2317
+	return 0 2>/dev/null || exit 0
+fi
+
+scope_id=$(echo "${CONTEXT:-}" | jq -r '.scope.id // empty')
+asset_name="${STATIC_FILES_ASSET_NAME:-main}"
+
+if [ -z "$scope_id" ]; then
+	echo "   ⚠️  Not setting the asset name: the context has no scope id"
+	# shellcheck disable=SC2317
+	return 0 2>/dev/null || exit 0
+fi
+
+# Read it from the context, or from the scope when the context does not carry
+# the field: an existing name must never be overwritten.
+if echo "${CONTEXT:-}" | jq -e '.scope | has("asset_name")' >/dev/null 2>&1; then
+	current_asset_name=$(echo "$CONTEXT" | jq -r '.scope.asset_name // empty')
+else
+	scope_json=$(np scope read --id "$scope_id" --format json 2>&1) || scope_json=""
+	if ! echo "$scope_json" | jq -e '.id' >/dev/null 2>&1; then
+		echo "   ⚠️  Not setting the asset name: could not read scope $scope_id"
+		# shellcheck disable=SC2317
+		return 0 2>/dev/null || exit 0
+	fi
+	current_asset_name=$(echo "$scope_json" | jq -r '.asset_name // empty')
+fi
+
+if [ -n "$current_asset_name" ]; then
+	echo "   ✅ asset_name=$current_asset_name (already set)"
+	# shellcheck disable=SC2317
+	return 0 2>/dev/null || exit 0
+fi
+
+echo "   📝 Setting the scope's asset name to '$asset_name'..."
+
+np_output=$(np scope patch --id "$scope_id" --body "{\"asset_name\":\"$asset_name\"}" --format json 2>&1) && np_exit_code=0 || np_exit_code=$?
+
+# np prints API errors as {"error": ...} and may still exit 0.
+if [ "$np_exit_code" -ne 0 ] || echo "$np_output" | jq -e '.error? // empty' >/dev/null 2>&1; then
+	echo "   ⚠️  Could not set the scope's asset name"
+	echo ""
+	echo "  📋 Error details:"
+	echo "$np_output" | sed 's/^/    /'
+	echo ""
+	echo "  🔧 How to fix:"
+	echo "    • Set 'Asset name' to '$asset_name' in the scope's settings before the first deployment"
+	echo "    • Ensure the API Key has 'Developer' permissions at the scope's NRN"
+	echo ""
+	# shellcheck disable=SC2317
+	return 0 2>/dev/null || exit 0
+fi
+
+echo "   ✅ asset_name=$asset_name"
