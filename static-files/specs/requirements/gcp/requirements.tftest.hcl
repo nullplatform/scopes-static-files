@@ -40,6 +40,7 @@ run "grants_go_to_the_agent_workload_identity_principal" {
       google_project_iam_member.certificate_manager.member == local.agent_member,
       google_dns_managed_zone_iam_member.agent.member == local.agent_member,
       google_storage_bucket_iam_member.state.member == local.agent_member,
+      google_storage_bucket_iam_member.assets_agent.member == local.agent_member,
     ])
     error_message = "Every agent grant should use the same principal"
   }
@@ -185,3 +186,13 @@ run "rejects_an_invalid_name_prefix" {
 
   expect_failures = [var.name_prefix]
 }
+
+run "agent_can_read_the_assets_bucket_metadata" {
+  command = plan
+
+  assert {
+    condition     = google_storage_bucket_iam_member.assets_agent.bucket == "my-assets" && google_storage_bucket_iam_member.assets_agent.role == "roles/storage.legacyBucketReader"
+    error_message = "Creating a backend bucket needs storage.buckets.get on the assets bucket, granted on that bucket only"
+  }
+}
+

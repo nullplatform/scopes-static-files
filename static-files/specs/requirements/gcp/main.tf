@@ -121,6 +121,16 @@ resource "google_storage_bucket_iam_member" "state" {
   }
 }
 
+# Creating a backend bucket checks, with the caller's identity, that the bucket
+# it points to is visible: without storage.buckets.get on the assets bucket
+# the create fails with "Access denied to the Cloud Storage bucket". Granted
+# on that bucket only, not through the project-wide custom role.
+resource "google_storage_bucket_iam_member" "assets_agent" {
+  bucket = var.assets_bucket
+  role   = "roles/storage.legacyBucketReader"
+  member = local.agent_member
+}
+
 # -----------------------------------------------------------------------------
 # Private Bucket Access: the load balancer reads the private assets bucket as
 # its service agent. Shared by every scope, so it lives here and not in the

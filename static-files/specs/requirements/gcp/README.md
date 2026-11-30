@@ -25,6 +25,7 @@ principal://iam.googleapis.com/projects/<cluster project number>/locations/globa
 | `roles/certificatemanager.editor` | the agent | DNS authorizations, certificates, certificate maps | project |
 | `roles/dns.admin` | the agent | The scope's A record and the certificate's validation CNAME | the managed zone only |
 | `roles/storage.objectAdmin` | the agent | The scopes' OpenTofu state | the state bucket, objects under `state_prefix` |
+| `roles/storage.legacyBucketReader` | the agent | Creating a backend bucket checks the caller can see the bucket it points to (`storage.buckets.get`) | the assets bucket |
 | `roles/storage.objectViewer` | `service-<project number>@https-lb.iam.gserviceaccount.com` | **Private Bucket Access**: the load balancer reads the builds | the assets bucket |
 | Backend bucket `<name_prefix>-sf-lb-agent` | — | Placeholder: GCP creates the `https-lb` service agent with the project's first backend bucket. Serves nothing, has no CDN, costs nothing. Turn it off with `ensure_lb_service_agent = false` when the project already has a backend bucket | project |
 | APIs `compute`, `certificatemanager`, `dns` | — | Only with `enable_apis = true` | project |

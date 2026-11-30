@@ -186,6 +186,8 @@ agent's Kubernetes service account through Workload Identity Federation:
 - `roles/dns.admin` on the managed zone only.
 - `roles/storage.objectAdmin` on the state bucket, conditioned to the
   `nullplatform/scopes/static-files/` prefix.
+- `roles/storage.legacyBucketReader` on the assets bucket: creating a backend
+  bucket checks the caller can see the bucket (`storage.buckets.get`).
 
 And **Private Bucket Access**: `roles/storage.objectViewer` on the assets bucket
 for `service-<project number>@https-lb.iam.gserviceaccount.com`. That agent
