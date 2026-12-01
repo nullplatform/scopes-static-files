@@ -58,11 +58,6 @@ run "home_page_reads_the_build_index" {
     condition     = google_compute_url_map.static.path_matcher[0].route_rules[0].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/456/index.html"
     error_message = "The home page should be rewritten to the build's index.html, not left to the SPA fallback"
   }
-
-  assert {
-    condition     = length(google_compute_url_map.static.path_matcher[0].route_rules[0].custom_error_response_policy) == 0
-    error_message = "The home page route should not depend on the 404 fallback"
-  }
 }
 
 # =============================================================================
@@ -72,12 +67,12 @@ run "rewrites_every_path_to_the_build_prefix" {
   command = plan
 
   assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[2].match_rules[0].prefix_match == "/"
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].match_rules[0].prefix_match == "/"
     error_message = "The rewrite must match the \"/\" prefix so only the leading slash is replaced"
   }
 
   assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[2].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/456/"
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/456/"
     error_message = "The rewrite should point at the build prefix with a trailing slash"
   }
 }
@@ -125,16 +120,11 @@ run "spa_fallback_serves_the_build_index" {
 
   assert {
     condition = (
-      google_compute_url_map.static.path_matcher[0].route_rules[2].custom_error_response_policy[0].error_response_rule[0].match_response_codes == tolist(["404"]) &&
-      google_compute_url_map.static.path_matcher[0].route_rules[2].custom_error_response_policy[0].error_response_rule[0].path == "/frontends/123/456/index.html" &&
-      google_compute_url_map.static.path_matcher[0].route_rules[2].custom_error_response_policy[0].error_response_rule[0].override_response_code == 200
+      google_compute_url_map.static.path_matcher[0].default_custom_error_response_policy[0].error_response_rule[0].match_response_codes == tolist(["404"]) &&
+      google_compute_url_map.static.path_matcher[0].default_custom_error_response_policy[0].error_response_rule[0].path == "/frontends/123/456/index.html" &&
+      google_compute_url_map.static.path_matcher[0].default_custom_error_response_policy[0].error_response_rule[0].override_response_code == 200
     )
-    error_message = "A 404 on the build route should serve the build's index.html with 200"
-  }
-
-  assert {
-    condition     = length(google_compute_url_map.static.path_matcher[0].default_custom_error_response_policy) == 0
-    error_message = "The SPA fallback belongs to the build route only, not to the whole path matcher"
+    error_message = "A 404 should serve the build's index.html with 200"
   }
 }
 
@@ -150,8 +140,8 @@ run "cache_mode_is_force_cache_all_without_max_ttl" {
   }
 
   assert {
-    condition     = google_compute_backend_bucket.static.cdn_policy[0].default_ttl == 3600 && google_compute_backend_bucket.static.cdn_policy[0].client_ttl == 60
-    error_message = "The TTLs should default to 3600 (edge) and 60 (browser)"
+    condition     = google_compute_backend_bucket.static.cdn_policy[0].default_ttl == 60 && google_compute_backend_bucket.static.cdn_policy[0].client_ttl == 60
+    error_message = "The TTLs should default to 60 (edge) and 60 (browser)"
   }
 
   assert {
@@ -255,13 +245,8 @@ run "invalidation_calls_the_url_map_with_the_helper" {
   command = plan
 
   assert {
-    condition     = local.distribution_invalidate_once == "'/app/pkg/static-files/utils/gcp_api' POST 'https://compute.googleapis.com/compute/v1/projects/my-project/global/urlMaps/sf-automation-development-tools-7/invalidateCache' '{\"path\":\"/*\"}'"
+    condition     = local.distribution_invalidation_command == "'/app/pkg/static-files/utils/gcp_api' POST 'https://compute.googleapis.com/compute/v1/projects/my-project/global/urlMaps/sf-automation-development-tools-7/invalidateCache' '{\"path\":\"/*\"}'"
     error_message = "The invalidation should POST /* to the scope's URL map through gcp_api"
-  }
-
-  assert {
-    condition     = local.distribution_invalidation_command == "${local.distribution_invalidate_once} && sleep 300 && ${local.distribution_invalidate_once}"
-    error_message = "A deployment should invalidate right away and again after the propagation delay"
   }
 
   assert {
@@ -304,98 +289,3 @@ run "exports_an_a_record_target" {
     error_message = "The website URL should be the scope's domain over HTTPS"
   }
 }
-
-# =============================================================================
-# Test: Assets route (no SPA fallback, optionally shared across builds)
-# =============================================================================
-run "assets_route_has_no_spa_fallback" {
-  command = plan
-
-  assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].match_rules[0].prefix_match == "/assets/"
-    error_message = "The first route should match the assets path"
-  }
-
-  assert {
-    condition     = length(google_compute_url_map.static.path_matcher[0].route_rules[1].custom_error_response_policy) == 0
-    error_message = "A missing asset must be a 404, not the index.html"
-  }
-
-  assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/456/assets/"
-    error_message = "Without shared assets, the assets come from the build"
-  }
-}
-
-run "shared_assets_come_from_the_application_folder" {
-  command = plan
-
-  variables {
-    distribution_shared_assets = true
-  }
-
-  assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/assets/"
-    error_message = "Shared assets should come from the build prefix's parent folder"
-  }
-
-  assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[2].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/456/"
-    error_message = "The rest still comes from the build"
-  }
-}
-
-run "shared_assets_for_a_build_at_the_bucket_root" {
-  command = plan
-
-  variables {
-    distribution_shared_assets = true
-    distribution_path_prefix   = "/"
-  }
-
-  assert {
-    condition     = local.distribution_assets_rewrite_prefix == "/assets/"
-    error_message = "A build at the bucket root shares the root assets folder"
-  }
-}
-
-run "custom_assets_path" {
-  command = plan
-
-  variables {
-    distribution_assets_path   = "/static/js/"
-    distribution_shared_assets = true
-  }
-
-  assert {
-    condition     = local.distribution_assets_rewrite_prefix == "/frontends/123/static/js/"
-    error_message = "The assets path should be configurable and keep its folders"
-  }
-}
-
-run "rejects_an_assets_path_without_slashes" {
-  command = plan
-
-  variables {
-    distribution_assets_path = "assets"
-  }
-
-  expect_failures = [var.distribution_assets_path]
-}
-
-# =============================================================================
-# Test: Invalidation delay
-# =============================================================================
-run "single_invalidation_when_the_delay_is_zero" {
-  command = plan
-
-  variables {
-    distribution_invalidation_delay = 0
-  }
-
-  assert {
-    condition     = local.distribution_invalidation_command == local.distribution_invalidate_once
-    error_message = "A zero delay should send only the first invalidation"
-  }
-}
-

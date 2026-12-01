@@ -120,7 +120,7 @@ ending with the scope id.
 |---|---|
 | `google_compute_global_address` | The scope's IP. Output as `distribution_target_domain`. |
 | `google_compute_backend_bucket` | Points to the assets bucket, `enable_cdn = true`, `cache_mode = FORCE_CACHE_ALL` (required by Private Bucket Access). Do not set `max_ttl`: that mode ignores it and the API stores 0, a permanent plan diff. One per scope (see quotas). |
-| `google_compute_url_map` | A host rule `*` to one path matcher: every host goes through the rewrite, because a rule for the scope's domain only would leave requests to the bare IP on `default_service`, which serves the whole shared bucket. In it, a route rule with `full_path_match = "/"` rewritten to `/<asset prefix>/index.html`, one for the assets path, and one with `match_rules.prefix_match = "/"` and `route_action.url_rewrite.path_prefix_rewrite = "/<asset prefix>/"`. **Not** the map's `default_route_action`: with no prefix matched it rewrites the whole path, so every request lands on the SPA fallback. The path matcher's `default_custom_error_response_policy` maps `404` to `/<asset prefix>/index.html` with response code `200`. |
+| `google_compute_url_map` | A host rule `*` to one path matcher: every host goes through the rewrite, because a rule for the scope's domain only would leave requests to the bare IP on `default_service`, which serves the whole shared bucket. In it, a route rule with `full_path_match = "/"` rewritten to `/<asset prefix>/index.html`, and one with `match_rules.prefix_match = "/"` and `route_action.url_rewrite.path_prefix_rewrite = "/<asset prefix>/"`. **Not** the map's `default_route_action`: with no prefix matched it rewrites the whole path, so every request lands on the SPA fallback. The path matcher's `default_custom_error_response_policy` maps `404` to `/<asset prefix>/index.html` with response code `200`. |
 | `google_certificate_manager_dns_authorization` + `google_dns_record_set` (CNAME) | Validates the domain before traffic arrives. The CNAME goes in the scope's zone, like the Front Door `_dnsauth` TXT. |
 | `google_certificate_manager_certificate` | Google-managed, for `<app>-<scope>.<domain>`. |
 | `google_certificate_manager_certificate_map` + `_entry` | One map per scope with one entry, attached to the proxy. |
@@ -140,43 +140,37 @@ Cache: fixed to `FORCE_CACHE_ALL`, which Private Bucket Access requires, so
 there is no cache mode field. Every successful response is cached whatever its
 headers, so the invalidation on each deployment is mandatory, not an
 optimization. Configurable: `distribution.gcp_default_ttl` (edge, default
-3600 s) and `gcp_client_ttl` (browser, default 60 s, at most the edge TTL), so
-a new `index.html` reaches browsers soon after a deployment. Per-path behaviors
-(as CloudFront `behaviors`) are out of v1.
+60 s) and `gcp_client_ttl` (browser, default 60 s, at most the edge TTL).
+Per-path behaviors (as CloudFront `behaviors`) are out of v1.
 
-**Deployments without a broken page.** Cloud CDN keys its cache on the
-request URL, not on the rewritten path, and a URL map change takes minutes to
-reach every edge. Found on a real deployment: the invalidation sent with the
-URL map change finished in 0.2 s, edges still on the old map cached the
-previous `index.html` again (for the edge TTL), and once the new map arrived
-that page asked for a CSS file the new build does not have; the SPA fallback
-answered it with `index.html` (200, `text/html`) and the page lost its styles.
-A second deployment, with the measures below except the home page route,
-showed a blank page instead: `/` has no object, so it was served through the
-404 and the SPA fallback, and while the map propagated that path answered an
-empty 200 that the CDN kept until the second invalidation. The measures:
+**Deployments and the cache.** Cloud CDN keys its cache on the request URL,
+not on the rewritten path, and a URL map change takes minutes to reach every
+edge. Found on real deployments: the invalidation sent with the URL map change
+finishes in under a second, so edges still on the old map cache the previous
+`index.html` again. With a long edge TTL that page stayed for an hour and, once
+the new map arrived, asked for a CSS file the new build does not have; the SPA
+fallback answered it with `index.html` and the page lost its styles. Three
+measures keep it simple:
 
-- **Home page route.** A first route rule matches `/` exactly
-  (`full_path_match`) and rewrites it to the build's `index.html`, so the home
-  page never depends on the 404 and the SPA fallback.
-- **Assets route without the SPA fallback.** A route rule matches
-  `distribution.gcp_assets_path` (default `/assets/`); the SPA fallback is a
-  `custom_error_response_policy` of the build route only, so a missing asset is
-  a 404 and is never cached as HTML.
-- **Shared assets** (`distribution.gcp_shared_assets`, off by default). The
-  assets route rewrites to the application's folder, the build prefix's parent
-  (`frontends/<app>/assets/`), which keeps every build's fingerprinted files.
-  An `index.html` of the previous build keeps finding its files while a
-  deployment propagates, so the page never loses its styles. CI uploads the
-  assets there as well as into the build. Cleaning that folder has to keep
-  the files of every build still deployed (or wanted for a rollback) in any
-  scope: an age-based lifecycle rule can delete them.
-- **Second invalidation** after `distribution.gcp_invalidation_delay` (default
-  300 s), once the URL map change has reached every edge. It removes what was
-  cached from the old map; the deployment takes that much longer.
+- **Short edge TTL** (60 s by default). Whatever an edge caches from the old
+  map expires a minute after the new map reaches it, with no extra moving
+  parts. The cost is fewer cache hits: every edge goes back to the bucket each
+  minute, also for fingerprinted assets, which means more cache fill and GCS
+  reads; it is barely noticeable at moderate traffic. Sites that need a long
+  TTL can raise it, accepting a stale or unstyled window of up to that TTL
+  after each deployment.
+- **Home page route.** A route rule matches `/` exactly (`full_path_match`)
+  and rewrites it to the build's `index.html`. Through the 404 and the SPA
+  fallback, `/` once answered an empty 200 while a deployment propagated.
 - **Invalidation on every deployment.** The trigger holds the build prefix and
   the deployment id, so deploying the same build again also clears a cache an
   earlier deployment left stale.
+
+Considered and left out for now: serving fingerprinted assets from a folder
+shared by every build (an old `index.html` keeps finding its files) plus a
+second invalidation once the map has propagated. It keeps a long TTL but needs
+a known assets folder per framework, a CI step and a cleanup aware of every
+deployed build.
 
 Private Bucket Access is a grant on the shared bucket, so it lives in
 `specs/requirements/gcp`, not in the scope: a per-scope grant would revoke
@@ -197,7 +191,7 @@ on the backend bucket) can follow; the project quota is 10 policies by default.
   "cloud_provider": "gcp",
   "provider":     { "gcp_project": "…", "gcp_region": "us-east1", "gcp_state_bucket": "…" },
   "network":      { "gcp_network": "cloud_dns", "gcp_dns_zone_name": "…" },
-  "distribution": { "gcp_distribution": "cloud_cdn", "gcp_assets_bucket": "…", "gcp_default_ttl": 3600 },
+  "distribution": { "gcp_distribution": "cloud_cdn", "gcp_assets_bucket": "…", "gcp_default_ttl": 60 },
   "security":     { "gcp_security": "none" }
 }
 ```
