@@ -9,18 +9,6 @@
 
 set -uo pipefail
 
-if [ -z "${DISTRIBUTION_APP_NAME:-}" ]; then
-	echo "   ❌ Application name is not available" >&2
-	echo "" >&2
-	echo "  💡 Possible causes:" >&2
-	echo "    • build_context did not run or failed to export DISTRIBUTION_APP_NAME" >&2
-	echo "" >&2
-	echo "  🔧 How to fix:" >&2
-	echo "    • Check that the build_context step ran before this one" >&2
-	echo "" >&2
-	exit 1
-fi
-
 # GCP (cloud_cdn): the scope's load balancer, found by the scope_id label the
 # provider layer puts on every resource, so the name truncation of the
 # distribution layer never has to be repeated here. Every resource of the
@@ -30,20 +18,33 @@ fi
 #   certificate not active   -> Pending (the first ~5 minutes of a new scope)
 #   no forwarding rule       -> no instances (scope not created or deleted)
 #   API error                -> Unknown, with the error in details
+#
+# The instances request carries no scope configuration, so the cloud and the
+# project may be unknown: a worker on GKE answers them from the metadata
+# server (the load balancer lives in the cluster's project).
+metadata_url="${GCP_METADATA_URL:-http://metadata.google.internal/computeMetadata/v1}"
+gcp_project=$(echo "${CONTEXT:-}" | jq -r '.providers["scope-configurations"].provider.gcp_project // empty' 2>/dev/null)
 cloud_provider=$(echo "${CONTEXT:-}" | jq -r '.providers["scope-configurations"].cloud_provider // empty' 2>/dev/null)
 cloud_provider="${cloud_provider:-${TOFU_PROVIDER:-}}"
 
+if [ -z "$cloud_provider" ] || { [ "$cloud_provider" = "gcp" ] && [ -z "$gcp_project" ]; }; then
+	metadata_project=$(curl -sf --max-time 2 -H "Metadata-Flavor: Google" "$metadata_url/project/project-id" 2>/dev/null) || metadata_project=""
+	if [ -n "$metadata_project" ]; then
+		cloud_provider="gcp"
+		gcp_project="${gcp_project:-$metadata_project}"
+	fi
+fi
+
 if [ "$cloud_provider" = "gcp" ]; then
 	gcp_api="${GCP_API:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../utils" && pwd)/gcp_api}"
-	gcp_project=$(echo "${CONTEXT:-}" | jq -r '.providers["scope-configurations"].provider.gcp_project // empty' 2>/dev/null)
 
 	gcp_unknown() {
-		jq -n --arg name "sf-${DISTRIBUTION_APP_NAME}" --arg error "$1" \
+		jq -n --arg name "sf-${DISTRIBUTION_APP_NAME:-scope-${SCOPE_ID:-unknown}}" --arg error "$1" \
 			'{results: [{id: $name, selector: {load_balancer: $name}, state: "Unknown", details: {error: $error}}]}'
 	}
 
 	if [ -z "$gcp_project" ] || [ -z "${SCOPE_ID:-}" ]; then
-		gcp_unknown "The context has no provider.gcp_project or scope id"
+		gcp_unknown "Could not resolve the GCP project or the scope id"
 		exit 0
 	fi
 
@@ -87,6 +88,18 @@ if [ "$cloud_provider" = "gcp" ]; then
 			}]
 		}'
 	exit 0
+fi
+
+if [ -z "${DISTRIBUTION_APP_NAME:-}" ]; then
+	echo "   ❌ Application name is not available" >&2
+	echo "" >&2
+	echo "  💡 Possible causes:" >&2
+	echo "    • build_context did not run or failed to export DISTRIBUTION_APP_NAME" >&2
+	echo "" >&2
+	echo "  🔧 How to fix:" >&2
+	echo "    • Check that the build_context step ran before this one" >&2
+	echo "" >&2
+	exit 1
 fi
 
 distributions=$(aws cloudfront list-distributions 2>/dev/null || echo '{}')

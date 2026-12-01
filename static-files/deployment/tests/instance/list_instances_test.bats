@@ -21,6 +21,9 @@ setup() {
 
   export DISTRIBUTION_APP_NAME="automation-development-tools-7"
 
+  # No GCP metadata server outside GKE: point it where nothing answers.
+  export GCP_METADATA_URL="http://127.0.0.1:9"
+
   MOCK_DISTRIBUTIONS='{
     "DistributionList": {
       "Items": [
@@ -227,6 +230,23 @@ EOF
   assert_equal "$(echo "$output" | jq -r '.results[0].state')" "Running"
 }
 
+@test "GCP: should list the load balancer from an instances request, with the project from the metadata server" {
+  gcp_setup
+  # What the platform sends for the instances list: ids only, no providers.
+  export CONTEXT='{"arguments": {"application_id": ["123"], "scope_id": ["7"]}}'
+  export DISTRIBUTION_APP_NAME=""
+  mkdir -p "$BATS_TEST_TMPDIR/metadata/project"
+  echo -n "my-project" > "$BATS_TEST_TMPDIR/metadata/project/project-id"
+  export GCP_METADATA_URL="file://$BATS_TEST_TMPDIR/metadata"
+
+  run source "$SCRIPT_PATH"
+
+  assert_equal "$status" "0"
+  assert_equal "$(echo "$output" | jq -r '.results[0].id')" "sf-automation-development-tools-7"
+  assert_equal "$(echo "$output" | jq -r '.results[0].state')" "Running"
+  assert_contains "$(cat "$GCP_API_CALLS")" "projects/my-project/global/forwardingRules?filter=labels.scope_id%3D7"
+}
+
 @test "GCP: should report unknown when the context has no project" {
   gcp_setup
   export CONTEXT='{"providers": {"scope-configurations": {"cloud_provider": "gcp"}}}'
@@ -235,7 +255,7 @@ EOF
 
   assert_equal "$status" "0"
   assert_equal "$(echo "$output" | jq -r '.results[0].state')" "Unknown"
-  assert_contains "$(echo "$output" | jq -r '.results[0].details.error')" "gcp_project"
+  assert_contains "$(echo "$output" | jq -r '.results[0].details.error')" "GCP project"
 }
 
 @test "Should fail when the app name is missing" {

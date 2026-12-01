@@ -271,7 +271,10 @@ account key; that is the customer's choice and not part of the scope.
   no instances when there is no forwarding rule, and `Unknown` with the error
   when the API fails, without failing the workflow. Details: domain, IP,
   certificate state and the build being served. Needs
-  `compute.globalForwardingRules.list` in the requirements role. Logs and
+  `compute.globalForwardingRules.list` in the requirements role. The
+  instances request only carries `arguments.scope_id` (no slugs, no scope
+  configuration), so the project comes from the GKE metadata server when the
+  context has none: the load balancer lives in the cluster's project. Logs and
   metrics are not cloud-specific.
 - Worker image: no new CLI. `curl` and `jq` already cover the invalidation and
   the setup checks.
