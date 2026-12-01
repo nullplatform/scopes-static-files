@@ -67,31 +67,11 @@ resource "google_compute_url_map" "static" {
       }
     }
 
-    # Files: a path whose last segment has an extension (index-a1b2.js,
-    # logo.svg). No SPA fallback, so a missing file is a 404, which is not
-    # cached, instead of an index.html cached as JavaScript or CSS while a
-    # deployment propagates. The URL map does not accept regular expressions;
-    # a path template does the same as Front Door's "no file extension" rule.
+    # Matching "/" makes the rewrite replace only the leading slash. In the
+    # map's default route, with no prefix matched, it replaces the whole path
+    # and every request ends on the SPA fallback.
     route_rules {
       priority = 2
-      service  = google_compute_backend_bucket.static.id
-
-      match_rules {
-        path_template_match = "/{path=**}.{extension=*}"
-      }
-
-      route_action {
-        url_rewrite {
-          path_template_rewrite = "${local.distribution_rewrite_prefix}{path}.{extension}"
-        }
-      }
-    }
-
-    # Everything else is a client-side route (/customers/123). Matching "/"
-    # makes the rewrite replace only the leading slash; in the map's default
-    # route, with no prefix matched, it replaces the whole path.
-    route_rules {
-      priority = 3
       service  = google_compute_backend_bucket.static.id
 
       match_rules {
@@ -103,17 +83,17 @@ resource "google_compute_url_map" "static" {
           path_prefix_rewrite = local.distribution_rewrite_prefix
         }
       }
+    }
 
-      # SPA fallback, on this route only: a route with no object serves the
-      # build's index.html with 200.
-      custom_error_response_policy {
-        error_response_rule {
-          match_response_codes   = ["404"]
-          path                   = local.distribution_index_path
-          override_response_code = 200
-        }
-        error_service = google_compute_backend_bucket.static.id
+    # SPA fallback: a path with no object serves the build's index.html with
+    # 200, so client-side routes load. A missing asset gets it too.
+    default_custom_error_response_policy {
+      error_response_rule {
+        match_response_codes   = ["404"]
+        path                   = local.distribution_index_path
+        override_response_code = 200
       }
+      error_service = google_compute_backend_bucket.static.id
     }
   }
 }

@@ -120,7 +120,7 @@ ending with the scope id.
 |---|---|
 | `google_compute_global_address` | The scope's IP. Output as `distribution_target_domain`. |
 | `google_compute_backend_bucket` | Points to the assets bucket, `enable_cdn = true`, `cache_mode = FORCE_CACHE_ALL` (required by Private Bucket Access). Do not set `max_ttl`: that mode ignores it and the API stores 0, a permanent plan diff. One per scope (see quotas). |
-| `google_compute_url_map` | A host rule `*` to one path matcher: every host goes through the rewrite, because a rule for the scope's domain only would leave requests to the bare IP on `default_service`, which serves the whole shared bucket. In it, three route rules: `full_path_match = "/"` rewritten to `/<asset prefix>/index.html`; `path_template_match = "/{path=**}.{extension=*}"` for files, rewritten with `path_template_rewrite = "/<asset prefix>/{path}.{extension}"` and no fallback; and `match_rules.prefix_match = "/"` and `route_action.url_rewrite.path_prefix_rewrite = "/<asset prefix>/"`. **Not** the map's `default_route_action`: with no prefix matched it rewrites the whole path, so every request lands on the SPA fallback. The last route's `custom_error_response_policy` maps `404` to `/<asset prefix>/index.html` with response code `200`. |
+| `google_compute_url_map` | A host rule `*` to one path matcher: every host goes through the rewrite, because a rule for the scope's domain only would leave requests to the bare IP on `default_service`, which serves the whole shared bucket. In it, a route rule with `full_path_match = "/"` rewritten to `/<asset prefix>/index.html`, and one with `match_rules.prefix_match = "/"` and `route_action.url_rewrite.path_prefix_rewrite = "/<asset prefix>/"`. **Not** the map's `default_route_action`: with no prefix matched it rewrites the whole path, so every request lands on the SPA fallback. The path matcher's `default_custom_error_response_policy` maps `404` to `/<asset prefix>/index.html` with response code `200`. |
 | `google_certificate_manager_dns_authorization` + `google_dns_record_set` (CNAME) | Validates the domain before traffic arrives. The CNAME goes in the scope's zone, like the Front Door `_dnsauth` TXT. |
 | `google_certificate_manager_certificate` | Google-managed, for `<app>-<scope>.<domain>`. |
 | `google_certificate_manager_certificate_map` + `_entry` | One map per scope with one entry, attached to the proxy. |
@@ -161,19 +161,20 @@ new `index.html` can ask for its files through the old map. The measures:
   bucket every few seconds per file, which means more cache fill and GCS
   reads; measure it before using it on a high-traffic site, and raise it
   there if needed.
-- **No SPA fallback for files.** A route with the path template
-  `/{path=**}.{extension=*}` (the URL map does not accept regular
-  expressions) serves any path whose last segment has an extension, without
-  the fallback: a missing `.js` or `.css` is a 404, which is not cached
-  (negative caching is off), instead of an `index.html` cached as JavaScript
-  or CSS. The fallback is a `custom_error_response_policy` of the client-side
-  route only, the same split as Front Door's "no file extension" rule.
 - **Home page route.** A route rule matches `/` exactly (`full_path_match`)
   and rewrites it to the build's `index.html`. Through the 404 and the SPA
   fallback, `/` once answered an empty 200 while a deployment propagated.
 - **Invalidation on every deployment.** The trigger holds the build prefix and
   the deployment id, so deploying the same build again also clears a cache an
   earlier deployment left stale.
+
+Not possible today: keeping the SPA fallback off files, as Front Door does
+with its "no file extension" rule. The URL map rejects regular expressions,
+and on an `EXTERNAL_MANAGED` load balancer it rejects a path template with a
+variable extension (`/{path=**}.{extension=*}`); it accepts a fixed one
+(`/{path=**}.js`), which would need one route rule per extension, each adding
+much to the URL map's complexity quota. So a missing file still gets
+`index.html` during the transition; the short TTL keeps it for seconds.
 
 Considered and left out for now: serving fingerprinted assets from a folder
 shared by every build (an old `index.html` keeps finding its files) plus a
