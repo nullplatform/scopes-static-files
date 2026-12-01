@@ -21,23 +21,71 @@ if [ -z "${DISTRIBUTION_APP_NAME:-}" ]; then
 	exit 1
 fi
 
-# GCP (cloud_cdn): placeholder until the load balancer is listed for real.
-# It reports the scope's load balancer as one running instance, named like
-# the distribution layer names its resources, without calling the API.
+# GCP (cloud_cdn): the scope's load balancer, found by the scope_id label the
+# provider layer puts on every resource, so the name truncation of the
+# distribution layer never has to be repeated here. Every resource of the
+# chain shares the forwarding rule's name.
+#
+#   certificate ACTIVE       -> Running
+#   certificate not active   -> Pending (the first ~5 minutes of a new scope)
+#   no forwarding rule       -> no instances (scope not created or deleted)
+#   API error                -> Unknown, with the error in details
 cloud_provider=$(echo "${CONTEXT:-}" | jq -r '.providers["scope-configurations"].cloud_provider // empty' 2>/dev/null)
 cloud_provider="${cloud_provider:-${TOFU_PROVIDER:-}}"
 
 if [ "$cloud_provider" = "gcp" ]; then
-	jq -n --arg name "sf-${DISTRIBUTION_APP_NAME}" '{
-		results: [
-			{
-				id: $name,
-				selector: { load_balancer: $name },
-				state: "Running",
-				details: { note: "Placeholder: the GCP load balancer is not queried yet" }
-			}
-		]
-	}'
+	gcp_api="${GCP_API:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../utils" && pwd)/gcp_api}"
+	gcp_project=$(echo "${CONTEXT:-}" | jq -r '.providers["scope-configurations"].provider.gcp_project // empty' 2>/dev/null)
+
+	gcp_unknown() {
+		jq -n --arg name "sf-${DISTRIBUTION_APP_NAME}" --arg error "$1" \
+			'{results: [{id: $name, selector: {load_balancer: $name}, state: "Unknown", details: {error: $error}}]}'
+	}
+
+	if [ -z "$gcp_project" ] || [ -z "${SCOPE_ID:-}" ]; then
+		gcp_unknown "The context has no provider.gcp_project or scope id"
+		exit 0
+	fi
+
+	compute="https://compute.googleapis.com/compute/v1/projects/$gcp_project/global"
+	if ! rules=$("$gcp_api" GET "$compute/forwardingRules?filter=labels.scope_id%3D$SCOPE_ID" 2>&1); then
+		gcp_unknown "Could not list the forwarding rules: $(echo "$rules" | head -1)"
+		exit 0
+	fi
+
+	rule=$(echo "$rules" | jq -c '(.items // [])[0] // empty')
+	if [ -z "$rule" ]; then
+		echo '{"results": []}'
+		exit 0
+	fi
+
+	name=$(echo "$rule" | jq -r '.name')
+	certificate=$("$gcp_api" GET "https://certificatemanager.googleapis.com/v1/projects/$gcp_project/locations/global/certificates/$name" 2>/dev/null) || certificate='{}'
+	url_map=$("$gcp_api" GET "$compute/urlMaps/$name" 2>/dev/null) || url_map='{}'
+
+	jq -n \
+		--argjson rule "$rule" \
+		--argjson certificate "$certificate" \
+		--argjson url_map "$url_map" \
+		'($certificate.managed.state // "UNKNOWN") as $certificate_state
+		| ([($url_map.pathMatchers // [])[].routeRules // [] | .[]
+			| select(.matchRules[0].prefixMatch == "/")
+			| .routeAction.urlRewrite.pathPrefixRewrite][0] // "") as $prefix
+		| {
+			results: [{
+				id: $rule.name,
+				selector: { load_balancer: $rule.name },
+				state: (if $certificate_state == "ACTIVE" then "Running" else "Pending" end),
+				launch_time: $rule.creationTimestamp,
+				details: {
+					domain: (($certificate.managed.domains // [])[0]),
+					ip: $rule.IPAddress,
+					certificate: $certificate_state,
+					build: ($prefix | split("/") | map(select(. != "")) | last),
+					build_prefix: $prefix
+				}
+			}]
+		}'
 	exit 0
 fi
 

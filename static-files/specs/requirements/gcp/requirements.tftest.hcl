@@ -60,6 +60,11 @@ run "custom_role_id_is_derived_from_the_prefix" {
   }
 
   assert {
+    condition     = contains(google_project_iam_custom_role.compute.permissions, "compute.globalForwardingRules.list")
+    error_message = "The role should allow listing the forwarding rules, which is how list_instances finds the scope's load balancer"
+  }
+
+  assert {
     condition     = !contains(google_project_iam_custom_role.compute.permissions, "compute.instances.create")
     error_message = "The role should only hold load balancer permissions"
   }

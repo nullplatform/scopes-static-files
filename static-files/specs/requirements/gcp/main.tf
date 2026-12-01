@@ -37,6 +37,7 @@ locals {
     "compute.globalForwardingRules.create",
     "compute.globalForwardingRules.delete",
     "compute.globalForwardingRules.get",
+    "compute.globalForwardingRules.list",
     "compute.globalForwardingRules.setLabels",
     "compute.globalForwardingRules.update",
     "compute.globalOperations.get",

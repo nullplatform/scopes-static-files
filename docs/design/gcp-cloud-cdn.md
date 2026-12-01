@@ -263,12 +263,15 @@ account key; that is the customer's choice and not part of the scope.
 
 ## Other changes
 
-- `deployment/instance/list_instances`: for now a **placeholder** on `gcp`:
-  one `Running` instance named after the scope's load balancer, without
-  calling the API. The full version would find the forwarding rule by the
-  `scope_id` label, report `Pending` until the certificate is `ACTIVE`, and
-  show the IP, the domain and the build prefix being served (it needs
-  `compute.globalForwardingRules.list` in the requirements role). Logs and
+- `deployment/instance/list_instances` on `gcp` reports the scope's load
+  balancer as its single instance. It finds the forwarding rule by the
+  `scope_id` label (so it never repeats the name truncation; every resource of
+  the chain shares that name), reads the certificate and the URL map, and
+  reports `Running` once the certificate is `ACTIVE`, `Pending` before that,
+  no instances when there is no forwarding rule, and `Unknown` with the error
+  when the API fails, without failing the workflow. Details: domain, IP,
+  certificate state and the build being served. Needs
+  `compute.globalForwardingRules.list` in the requirements role. Logs and
   metrics are not cloud-specific.
 - Worker image: no new CLI. `curl` and `jq` already cover the invalidation and
   the setup checks.
