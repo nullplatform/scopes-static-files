@@ -349,7 +349,7 @@
             "type": "integer",
             "title": "Edge Cache TTL (seconds)",
             "description": "How long Cloud CDN keeps a response at the edge. Keep it short: a deployment takes minutes to reach every edge, and until then an edge can cache the previous index.html again for this long.",
-            "default": 60,
+            "default": 5,
             "minimum": 0,
             "maximum": 31536000
           },
@@ -357,7 +357,7 @@
             "type": "integer",
             "title": "Browser Cache TTL (seconds)",
             "description": "How long browsers may keep a response. Keep it short so a new index.html shows up soon after a deployment. Cannot exceed the edge TTL.",
-            "default": 60,
+            "default": 5,
             "minimum": 0,
             "maximum": 31536000
           },

@@ -109,8 +109,8 @@ echo "   ✅ path_prefix=$distribution_path_prefix"
 # change takes minutes to reach every edge, and an edge still on the old map
 # caches the previous index.html again; the edge TTL bounds how long it stays.
 # =============================================================================
-distribution_default_ttl=$(echo "$CONTEXT" | jq -r '.providers["scope-configurations"].distribution.gcp_default_ttl // 60')
-distribution_client_ttl=$(echo "$CONTEXT" | jq -r '.providers["scope-configurations"].distribution.gcp_client_ttl // 60')
+distribution_default_ttl=$(echo "$CONTEXT" | jq -r '.providers["scope-configurations"].distribution.gcp_default_ttl // 5')
+distribution_client_ttl=$(echo "$CONTEXT" | jq -r '.providers["scope-configurations"].distribution.gcp_client_ttl // 5')
 
 for ttl_field in default_ttl client_ttl; do
 	ttl_var="distribution_$ttl_field"

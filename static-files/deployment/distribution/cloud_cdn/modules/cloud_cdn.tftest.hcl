@@ -67,12 +67,12 @@ run "rewrites_every_path_to_the_build_prefix" {
   command = plan
 
   assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].match_rules[0].prefix_match == "/"
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[2].match_rules[0].prefix_match == "/"
     error_message = "The rewrite must match the \"/\" prefix so only the leading slash is replaced"
   }
 
   assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/456/"
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[2].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/456/"
     error_message = "The rewrite should point at the build prefix with a trailing slash"
   }
 }
@@ -120,11 +120,51 @@ run "spa_fallback_serves_the_build_index" {
 
   assert {
     condition = (
-      google_compute_url_map.static.path_matcher[0].default_custom_error_response_policy[0].error_response_rule[0].match_response_codes == tolist(["404"]) &&
-      google_compute_url_map.static.path_matcher[0].default_custom_error_response_policy[0].error_response_rule[0].path == "/frontends/123/456/index.html" &&
-      google_compute_url_map.static.path_matcher[0].default_custom_error_response_policy[0].error_response_rule[0].override_response_code == 200
+      google_compute_url_map.static.path_matcher[0].route_rules[2].custom_error_response_policy[0].error_response_rule[0].match_response_codes == tolist(["404"]) &&
+      google_compute_url_map.static.path_matcher[0].route_rules[2].custom_error_response_policy[0].error_response_rule[0].path == "/frontends/123/456/index.html" &&
+      google_compute_url_map.static.path_matcher[0].route_rules[2].custom_error_response_policy[0].error_response_rule[0].override_response_code == 200
     )
-    error_message = "A 404 should serve the build's index.html with 200"
+    error_message = "A client-side route with no object should serve the build's index.html with 200"
+  }
+
+  assert {
+    condition     = length(google_compute_url_map.static.path_matcher[0].default_custom_error_response_policy) == 0
+    error_message = "The fallback should belong to the client-side route only, not to the whole path matcher"
+  }
+}
+
+# =============================================================================
+# Test: Files
+# =============================================================================
+run "files_have_no_spa_fallback" {
+  command = plan
+
+  assert {
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].priority == 2 && google_compute_url_map.static.path_matcher[0].route_rules[1].match_rules[0].path_template_match == "/{path=**}.{extension=*}"
+    error_message = "Paths with a file extension should match their own route"
+  }
+
+  assert {
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_template_rewrite == "/frontends/123/456/{path}.{extension}"
+    error_message = "Files should be rewritten into the build prefix"
+  }
+
+  assert {
+    condition     = length(google_compute_url_map.static.path_matcher[0].route_rules[1].custom_error_response_policy) == 0
+    error_message = "A missing file should be a 404, never index.html"
+  }
+}
+
+run "files_route_for_a_build_at_the_bucket_root" {
+  command = plan
+
+  variables {
+    distribution_path_prefix = "/"
+  }
+
+  assert {
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_template_rewrite == "/{path}.{extension}"
+    error_message = "A build at the bucket root should keep the file path as is"
   }
 }
 
@@ -140,8 +180,8 @@ run "cache_mode_is_force_cache_all_without_max_ttl" {
   }
 
   assert {
-    condition     = google_compute_backend_bucket.static.cdn_policy[0].default_ttl == 60 && google_compute_backend_bucket.static.cdn_policy[0].client_ttl == 60
-    error_message = "The TTLs should default to 60 (edge) and 60 (browser)"
+    condition     = google_compute_backend_bucket.static.cdn_policy[0].default_ttl == 5 && google_compute_backend_bucket.static.cdn_policy[0].client_ttl == 5
+    error_message = "The TTLs should default to 5 (edge) and 5 (browser)"
   }
 
   assert {

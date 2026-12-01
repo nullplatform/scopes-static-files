@@ -163,11 +163,11 @@ set_distribution() {
 # =============================================================================
 # Test: Cache TTLs
 # =============================================================================
-@test "Should default the TTLs to 60 (edge) and 60 (browser)" {
+@test "Should default the TTLs to 5 (edge) and 5 (browser)" {
   run_cloud_cdn_setup
 
-  assert_equal "$(echo "$TOFU_VARIABLES" | jq -r .distribution_default_ttl)" "60"
-  assert_equal "$(echo "$TOFU_VARIABLES" | jq -r .distribution_client_ttl)" "60"
+  assert_equal "$(echo "$TOFU_VARIABLES" | jq -r .distribution_default_ttl)" "5"
+  assert_equal "$(echo "$TOFU_VARIABLES" | jq -r .distribution_client_ttl)" "5"
 }
 
 @test "Should take the TTLs from the scope configuration" {
@@ -214,8 +214,8 @@ set_distribution() {
     "distribution_bucket_name": "my-assets",
     "distribution_app_name": "automation-development-tools-7",
     "distribution_path_prefix": "/frontends/123/456",
-    "distribution_default_ttl": 60,
-    "distribution_client_ttl": 60,
+    "distribution_default_ttl": 5,
+    "distribution_client_ttl": 5,
     "distribution_gcp_api": $gcp_api,
     "distribution_deployment_id": ""
   }')

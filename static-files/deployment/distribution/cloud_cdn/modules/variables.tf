@@ -16,7 +16,7 @@ variable "distribution_path_prefix" {
 variable "distribution_default_ttl" {
   description = "Seconds Cloud CDN keeps a response at the edge. Short, because a URL map change takes minutes to reach every edge and an edge can cache the previous index.html after the invalidation"
   type        = number
-  default     = 60
+  default     = 5
 
   validation {
     condition     = var.distribution_default_ttl >= 0 && var.distribution_default_ttl <= 31536000 && floor(var.distribution_default_ttl) == var.distribution_default_ttl
@@ -25,9 +25,9 @@ variable "distribution_default_ttl" {
 }
 
 variable "distribution_client_ttl" {
-  description = "Seconds browsers may cache a response (keeps a new index.html from waiting on browser caches)"
+  description = "Seconds browsers may cache a response (keeps a new index.html from waiting on browser caches); at most the edge TTL"
   type        = number
-  default     = 60
+  default     = 5
 
   validation {
     condition     = var.distribution_client_ttl >= 0 && var.distribution_client_ttl <= 31536000 && floor(var.distribution_client_ttl) == var.distribution_client_ttl
