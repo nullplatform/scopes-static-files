@@ -181,6 +181,9 @@ distribution_invalidation_delay=$((10#$distribution_invalidation_delay))
 
 echo "   ✅ assets_path=$distribution_assets_path shared_assets=$distribution_shared_assets invalidation_delay=$distribution_invalidation_delay"
 
+# Every deployment invalidates the cache, also when it deploys the same build.
+distribution_deployment_id=$(echo "$CONTEXT" | jq -r '.deployment.id // empty')
+
 # The cache invalidation runs from the composed module directory, so it gets
 # the REST helper's absolute path.
 distribution_gcp_api="$(cd "$SCRIPT_DIR/../../../utils" && pwd)/gcp_api"
@@ -195,6 +198,7 @@ TOFU_VARIABLES=$(echo "$TOFU_VARIABLES" | jq \
 	--arg assets_path "$distribution_assets_path" \
 	--argjson shared_assets "$distribution_shared_assets" \
 	--argjson invalidation_delay "$distribution_invalidation_delay" \
+	--arg deployment_id "$distribution_deployment_id" \
 	'. + {
     distribution_bucket_name: $bucket_name,
     distribution_app_name: $app_name,
@@ -204,7 +208,8 @@ TOFU_VARIABLES=$(echo "$TOFU_VARIABLES" | jq \
     distribution_gcp_api: $gcp_api,
     distribution_assets_path: $assets_path,
     distribution_shared_assets: $shared_assets,
-    distribution_invalidation_delay: $invalidation_delay
+    distribution_invalidation_delay: $invalidation_delay,
+    distribution_deployment_id: $deployment_id
   }')
 
 echo ""

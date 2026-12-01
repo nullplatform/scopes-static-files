@@ -48,13 +48,32 @@ resource "google_compute_url_map" "static" {
     name            = "static"
     default_service = google_compute_backend_bucket.static.id
 
+    # The home page reads the build's index.html directly. Left to the
+    # catch-all route, "/" has no object and is served by the SPA fallback,
+    # and while a deployment propagates that path answered an empty 200 that
+    # the CDN kept until the next invalidation.
+    route_rules {
+      priority = 1
+      service  = google_compute_backend_bucket.static.id
+
+      match_rules {
+        full_path_match = "/"
+      }
+
+      route_action {
+        url_rewrite {
+          path_prefix_rewrite = local.distribution_index_path
+        }
+      }
+    }
+
     # Fingerprinted assets, without the SPA fallback: a missing file is a real
     # 404, never an index.html cached as CSS or JavaScript. With shared assets
     # they come from the application's folder, common to every build, so an
     # index.html still cached from the previous build keeps finding its files
     # while a deployment propagates.
     route_rules {
-      priority = 1
+      priority = 2
       service  = google_compute_backend_bucket.static.id
 
       match_rules {
@@ -72,7 +91,7 @@ resource "google_compute_url_map" "static" {
     # replace only the leading slash (a default-route rewrite replaces the
     # whole path and every request ends on the SPA fallback).
     route_rules {
-      priority = 2
+      priority = 3
       service  = google_compute_backend_bucket.static.id
 
       match_rules {
@@ -162,9 +181,12 @@ resource "google_compute_global_forwarding_rule" "https" {
 # change takes minutes to reach every edge: an invalidation sent right away
 # lets edges still on the old map cache the previous index.html again. So it
 # invalidates twice, right away and after distribution_invalidation_delay.
+# It runs on every deployment, not only when the build changes: deploying the
+# same build again has to clear a cache an earlier deployment left stale.
 resource "terraform_data" "cache_invalidation" {
   triggers_replace = [
-    local.distribution_rewrite_prefix
+    local.distribution_rewrite_prefix,
+    var.distribution_deployment_id,
   ]
 
   provisioner "local-exec" {

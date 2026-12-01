@@ -44,18 +44,40 @@ variables {
 }
 
 # =============================================================================
+# Test: Home page
+# =============================================================================
+run "home_page_reads_the_build_index" {
+  command = plan
+
+  assert {
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[0].priority == 1 && google_compute_url_map.static.path_matcher[0].route_rules[0].match_rules[0].full_path_match == "/"
+    error_message = "The first route should match the home page exactly"
+  }
+
+  assert {
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[0].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/456/index.html"
+    error_message = "The home page should be rewritten to the build's index.html, not left to the SPA fallback"
+  }
+
+  assert {
+    condition     = length(google_compute_url_map.static.path_matcher[0].route_rules[0].custom_error_response_policy) == 0
+    error_message = "The home page route should not depend on the 404 fallback"
+  }
+}
+
+# =============================================================================
 # Test: Rewrite to the build prefix
 # =============================================================================
 run "rewrites_every_path_to_the_build_prefix" {
   command = plan
 
   assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].match_rules[0].prefix_match == "/"
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[2].match_rules[0].prefix_match == "/"
     error_message = "The rewrite must match the \"/\" prefix so only the leading slash is replaced"
   }
 
   assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/456/"
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[2].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/456/"
     error_message = "The rewrite should point at the build prefix with a trailing slash"
   }
 }
@@ -103,9 +125,9 @@ run "spa_fallback_serves_the_build_index" {
 
   assert {
     condition = (
-      google_compute_url_map.static.path_matcher[0].route_rules[1].custom_error_response_policy[0].error_response_rule[0].match_response_codes == tolist(["404"]) &&
-      google_compute_url_map.static.path_matcher[0].route_rules[1].custom_error_response_policy[0].error_response_rule[0].path == "/frontends/123/456/index.html" &&
-      google_compute_url_map.static.path_matcher[0].route_rules[1].custom_error_response_policy[0].error_response_rule[0].override_response_code == 200
+      google_compute_url_map.static.path_matcher[0].route_rules[2].custom_error_response_policy[0].error_response_rule[0].match_response_codes == tolist(["404"]) &&
+      google_compute_url_map.static.path_matcher[0].route_rules[2].custom_error_response_policy[0].error_response_rule[0].path == "/frontends/123/456/index.html" &&
+      google_compute_url_map.static.path_matcher[0].route_rules[2].custom_error_response_policy[0].error_response_rule[0].override_response_code == 200
     )
     error_message = "A 404 on the build route should serve the build's index.html with 200"
   }
@@ -244,7 +266,20 @@ run "invalidation_calls_the_url_map_with_the_helper" {
 
   assert {
     condition     = terraform_data.cache_invalidation.triggers_replace[0] == "/frontends/123/456/"
-    error_message = "The invalidation should run again only when the build prefix changes"
+    error_message = "The invalidation should run again when the build prefix changes"
+  }
+}
+
+run "invalidation_runs_again_on_every_deployment" {
+  command = plan
+
+  variables {
+    distribution_deployment_id = "789"
+  }
+
+  assert {
+    condition     = terraform_data.cache_invalidation.triggers_replace[1] == "789"
+    error_message = "A new deployment of the same build should invalidate the cache again"
   }
 }
 
@@ -277,17 +312,17 @@ run "assets_route_has_no_spa_fallback" {
   command = plan
 
   assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[0].match_rules[0].prefix_match == "/assets/"
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].match_rules[0].prefix_match == "/assets/"
     error_message = "The first route should match the assets path"
   }
 
   assert {
-    condition     = length(google_compute_url_map.static.path_matcher[0].route_rules[0].custom_error_response_policy) == 0
+    condition     = length(google_compute_url_map.static.path_matcher[0].route_rules[1].custom_error_response_policy) == 0
     error_message = "A missing asset must be a 404, not the index.html"
   }
 
   assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[0].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/456/assets/"
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/456/assets/"
     error_message = "Without shared assets, the assets come from the build"
   }
 }
@@ -300,12 +335,12 @@ run "shared_assets_come_from_the_application_folder" {
   }
 
   assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[0].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/assets/"
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/assets/"
     error_message = "Shared assets should come from the build prefix's parent folder"
   }
 
   assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/456/"
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[2].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/456/"
     error_message = "The rest still comes from the build"
   }
 }

@@ -219,7 +219,8 @@ set_distribution() {
     "distribution_gcp_api": $gcp_api,
     "distribution_assets_path": "/assets/",
     "distribution_shared_assets": false,
-    "distribution_invalidation_delay": 300
+    "distribution_invalidation_delay": 300,
+    "distribution_deployment_id": ""
   }')
 
   assert_json_equal "$TOFU_VARIABLES" "$expected" "TOFU_VARIABLES"
@@ -255,6 +256,14 @@ set_distribution() {
 # =============================================================================
 # Test: Assets path, shared assets and invalidation delay
 # =============================================================================
+@test "Should pass the deployment id so every deployment invalidates the cache" {
+  export CONTEXT=$(echo "$CONTEXT" | jq '.deployment = {"id": 789}')
+
+  run_cloud_cdn_setup
+
+  assert_equal "$(echo "$TOFU_VARIABLES" | jq -r .distribution_deployment_id)" "789"
+}
+
 @test "Should take the assets path, shared assets and delay from the configuration" {
   set_distribution '{"gcp_assets_path": "/static/", "gcp_shared_assets": true, "gcp_invalidation_delay": 240}'
 

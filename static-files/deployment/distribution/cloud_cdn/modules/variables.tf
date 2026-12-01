@@ -68,3 +68,9 @@ variable "distribution_invalidation_delay" {
   }
 }
 
+
+variable "distribution_deployment_id" {
+  description = "Id of the deployment being applied (empty on scope actions); a new one invalidates the cache even when the build does not change"
+  type        = string
+  default     = ""
+}
