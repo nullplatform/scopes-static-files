@@ -111,7 +111,7 @@ run "null_tags_are_dropped" {
   variables {
     provider_resource_tags_json = {
       nullplatform  = "true"
-      scope_id      = "1043496024"
+      scope_id      = "7"
       deployment_id = null
     }
   }
@@ -122,7 +122,7 @@ run "null_tags_are_dropped" {
   }
 
   assert {
-    condition     = local.provider_labels["scope_id"] == "1043496024"
+    condition     = local.provider_labels["scope_id"] == "7"
     error_message = "The other tags should still become labels"
   }
 }
