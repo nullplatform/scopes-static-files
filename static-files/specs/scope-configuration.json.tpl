@@ -361,6 +361,12 @@
             "minimum": 0,
             "maximum": 31536000
           },
+          "gcp_edge_security_policy": {
+            "type": "string",
+            "title": "Cloud Armor Edge Policy",
+            "description": "Name of an existing Cloud Armor edge security policy in the same project, for example to allow only some IP ranges or countries. Created by your platform team. Leave empty to serve without one.",
+            "pattern": "^([a-z]([-a-z0-9]{0,61}[a-z0-9])?)?$"
+          },
           "azure_front_door_profile": {
             "type": "string",
             "title": "Front Door Profile",
@@ -1249,6 +1255,21 @@
                   },
                   "type": "Control",
                   "scope": "#/properties/distribution/properties/gcp_client_ttl"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/distribution/properties/gcp_edge_security_policy"
                 },
                 {
                   "rule": {

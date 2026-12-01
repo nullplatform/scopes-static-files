@@ -21,7 +21,7 @@ principal://iam.googleapis.com/projects/<cluster project number>/locations/globa
 
 | Resource | Member | Role | Scope |
 |---|---|---|---|
-| Custom role `<name_prefix>_npStaticFilesCompute` | the agent | Global addresses, backend buckets, URL maps (including `invalidateCache`), target HTTPS proxies, global forwarding rules | project |
+| Custom role `<name_prefix>_npStaticFilesCompute` | the agent | Global addresses, backend buckets, URL maps (including `invalidateCache`), target HTTPS proxies, global forwarding rules, attaching an existing Cloud Armor edge policy (`securityPolicies.use`, not create or edit) | project |
 | `roles/certificatemanager.editor` | the agent | DNS authorizations, certificates, certificate maps | project |
 | `roles/dns.admin` | the agent | The scope's A record and the certificate's validation CNAME | the managed zone only |
 | `roles/storage.objectAdmin` | the agent | The scopes' OpenTofu state | the state bucket, objects under `state_prefix` |
@@ -38,9 +38,10 @@ scope is deleted. It also requires `FORCE_CACHE_ALL`, which the scope sets.
 stays reserved for weeks, so the role id comes from `name_prefix` (use the
 cluster name). Nothing else here has a fixed, project-wide name.
 
-**Permission maturity.** The `compute.urlMaps.*` permissions and the two
-`setLabels` permissions are at the `TESTING` level for custom roles: usable,
-but Google may change them. The rest are `SUPPORTED`.
+**Permission maturity.** The `compute.urlMaps.*` permissions, the two
+`setLabels` permissions and `compute.securityPolicies.use` are at the
+`TESTING` level for custom roles: usable, but Google may change them. The rest
+are `SUPPORTED`.
 
 ## Usage
 

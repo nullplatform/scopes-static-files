@@ -46,6 +46,17 @@ variable "distribution_deployment_id" {
   default     = ""
 }
 
+variable "distribution_edge_security_policy" {
+  description = "Name of an existing Cloud Armor edge security policy in the provider's project; empty serves without one"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^([a-z]([-a-z0-9]{0,61}[a-z0-9])?)?$", var.distribution_edge_security_policy))
+    error_message = "distribution_edge_security_policy must be a Cloud Armor policy name (not its full path), or empty."
+  }
+}
+
 variable "distribution_file_extensions" {
   description = "Extensions served as files from the build, without the SPA fallback (a missing one is a 404). Every other path serves index.html. One URL map rule each"
   type        = list(string)

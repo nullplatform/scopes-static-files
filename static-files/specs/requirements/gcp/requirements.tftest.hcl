@@ -65,6 +65,16 @@ run "custom_role_id_is_derived_from_the_prefix" {
   }
 
   assert {
+    condition     = contains(google_project_iam_custom_role.compute.permissions, "compute.backendBuckets.setSecurityPolicy") && contains(google_project_iam_custom_role.compute.permissions, "compute.securityPolicies.use")
+    error_message = "The role should allow attaching an existing Cloud Armor edge policy to the backend bucket"
+  }
+
+  assert {
+    condition     = !contains(google_project_iam_custom_role.compute.permissions, "compute.securityPolicies.create") && !contains(google_project_iam_custom_role.compute.permissions, "compute.securityPolicies.update")
+    error_message = "The agent should only use Cloud Armor policies; the platform team creates and edits them"
+  }
+
+  assert {
     condition     = !contains(google_project_iam_custom_role.compute.permissions, "compute.instances.create")
     error_message = "The role should only hold load balancer permissions"
   }
