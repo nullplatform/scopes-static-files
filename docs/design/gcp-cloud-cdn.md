@@ -112,14 +112,15 @@ removed.
 
 Inputs: `distribution.gcp_distribution = "cloud_cdn"`,
 `distribution.gcp_assets_bucket` (required by the schema; env fallback
-`GCP_ASSETS_BUCKET`), and the cache keys below. Every resource is named
+`GCP_ASSETS_BUCKET`), the cache keys below and an optional Cloud Armor edge
+policy (see `security`). Every resource is named
 `sf-<application>-<scope>-<scope id>`, truncated to 63 characters but always
 ending with the scope id.
 
 | Resource | Notes |
 |---|---|
 | `google_compute_global_address` | The scope's IP. Output as `distribution_target_domain`. |
-| `google_compute_backend_bucket` | Points to the assets bucket, `enable_cdn = true`, `cache_mode = FORCE_CACHE_ALL` (required by Private Bucket Access). Do not set `max_ttl`: that mode ignores it and the API stores 0, a permanent plan diff. One per scope (see quotas). |
+| `google_compute_backend_bucket` | Points to the assets bucket, `enable_cdn = true`, `cache_mode = FORCE_CACHE_ALL` (required by Private Bucket Access). Do not set `max_ttl`: that mode ignores it and the API stores 0, a permanent plan diff. `edge_security_policy` set only when `gcp_edge_security_policy` is (see `security`). One per scope (see quotas). |
 | `google_compute_url_map` | A host rule `*` to one path matcher: every host goes through the rewrite, because a rule for the scope's domain only would leave requests to the bare IP on `default_service`, which serves the whole shared bucket. In it, route rules split files from client-side routes, as Front Door does: `full_path_match = "/"` rewritten to `/<asset prefix>/index.html`; one rule per file extension (`distribution_file_extensions`, 22 by default) with `path_template_match = "/{path=**}.<ext>"` rewritten to `/<asset prefix>/{path}.<ext>`, so a missing file is a 404; and a last rule `path_template_match = "/**"` rewritten to `/<asset prefix>/index.html`. No custom error response (see below). |
 | `google_certificate_manager_dns_authorization` + `google_dns_record_set` (CNAME) | Validates the domain before traffic arrives. The CNAME goes in the scope's zone, like the Front Door `_dnsauth` TXT. |
 | `google_certificate_manager_certificate` | Google-managed, for `<app>-<scope>.<domain>`. |
@@ -193,8 +194,27 @@ every scope's access when one scope is deleted.
 
 ### `security`
 
-`gcp_security = "none"` only in v1. A `cloud_armor` layer (edge security policy
-on the backend bucket) can follow; the project quota is 10 policies by default.
+`gcp_security = "none"`: there is no security layer. Cloud Armor is an optional
+field of the distribution instead, `distribution.gcp_edge_security_policy`: the
+name of an existing edge security policy in the same project. The setup checks
+it is a name, not a path, and the backend bucket points to
+`projects/<provider project>/global/securityPolicies/<name>`; empty attaches
+nothing and leaves the plan unchanged.
+
+- **Edge policies only.** A backend bucket takes no backend security policy, so
+  no preconfigured WAF rules, rate limiting or bot management. Edge policies
+  match on source IPs and on request attributes such as `origin.region_code`,
+  which is what a static site needs (an office or country allow list).
+- **Before the cache.** The policy runs at the edge before Cloud CDN, so a
+  blocked client gets a 403 also for cached paths, and a rule change needs no
+  invalidation. Rule changes took 1–1.5 minutes to apply in our tests.
+- **The platform team owns the policy.** It is created and edited in the
+  customer's infrastructure, and one policy can serve every scope; the agent
+  can only attach it (`compute.backendBuckets.setSecurityPolicy`,
+  `compute.securityPolicies.use`). The project quota is 10 policies by default.
+- **Cost.** Standard tier: about USD 5 a month per policy, USD 1 per rule and
+  USD 0.75 per million requests evaluated. Enterprise only applies if the
+  project is enrolled in it.
 
 ## Scope configuration
 
@@ -206,7 +226,7 @@ on the backend bucket) can follow; the project quota is 10 policies by default.
   "cloud_provider": "gcp",
   "provider":     { "gcp_project": "…", "gcp_region": "us-east1", "gcp_state_bucket": "…" },
   "network":      { "gcp_network": "cloud_dns", "gcp_dns_zone_name": "…" },
-  "distribution": { "gcp_distribution": "cloud_cdn", "gcp_assets_bucket": "…", "gcp_default_ttl": 5 },
+  "distribution": { "gcp_distribution": "cloud_cdn", "gcp_assets_bucket": "…", "gcp_default_ttl": 5, "gcp_edge_security_policy": "…" },
   "security":     { "gcp_security": "none" }
 }
 ```
@@ -223,8 +243,10 @@ agent's Kubernetes service account through Workload Identity Federation:
 - A custom role with exactly the compute permissions the chain needs, instead
   of `roles/compute.loadBalancerAdmin`. Its id comes from `name_prefix` (the
   cluster name): custom role ids are unique per project and stay reserved for
-  weeks after deletion. All its permissions exist; the `compute.urlMaps.*` and
-  `setLabels` ones are at the `TESTING` level for custom roles.
+  weeks after deletion. It includes attaching an existing Cloud Armor edge
+  policy, never creating or editing one. All its permissions exist; the
+  `compute.urlMaps.*`, `setLabels` and `compute.securityPolicies.use` ones are
+  at the `TESTING` level for custom roles.
 - `roles/certificatemanager.editor` on the project.
 - `roles/dns.admin` on the managed zone only.
 - `roles/storage.objectAdmin` on the state bucket, conditioned to the
@@ -311,9 +333,10 @@ A throwaway stack on a test project, one scope's chain with a private bucket:
 
 - BATS for every setup: missing fields, zone lookup, asset URL parsing
   (`gs://`, `https://storage.googleapis.com/…`, wrong bucket), scope phase
-  without an asset.
+  without an asset, edge policy given as a path.
 - `tofu test` with `mock_provider "google"` for each module: rewrite prefix,
-  SPA rule, invalidation trigger only on prefix change, labels.
+  SPA rule, invalidation trigger only on prefix change, labels, edge policy
+  attached only when set.
 - Integration: GCP mocks next to `aws_mocks` and `azure_mocks`.
 - `resolve_tofu_action`: the four `cloud_cdn` rows.
 
