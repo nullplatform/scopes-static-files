@@ -120,7 +120,7 @@ ending with the scope id.
 |---|---|
 | `google_compute_global_address` | The scope's IP. Output as `distribution_target_domain`. |
 | `google_compute_backend_bucket` | Points to the assets bucket, `enable_cdn = true`, `cache_mode = FORCE_CACHE_ALL` (required by Private Bucket Access). Do not set `max_ttl`: that mode ignores it and the API stores 0, a permanent plan diff. One per scope (see quotas). |
-| `google_compute_url_map` | A host rule `*` to one path matcher: every host goes through the rewrite, because a rule for the scope's domain only would leave requests to the bare IP on `default_service`, which serves the whole shared bucket. In it, a route rule with `full_path_match = "/"` rewritten to `/<asset prefix>/index.html`, and one with `match_rules.prefix_match = "/"` and `route_action.url_rewrite.path_prefix_rewrite = "/<asset prefix>/"`. **Not** the map's `default_route_action`: with no prefix matched it rewrites the whole path, so every request lands on the SPA fallback. The path matcher's `default_custom_error_response_policy` maps `404` to `/<asset prefix>/index.html` with response code `200`. |
+| `google_compute_url_map` | A host rule `*` to one path matcher: every host goes through the rewrite, because a rule for the scope's domain only would leave requests to the bare IP on `default_service`, which serves the whole shared bucket. In it, route rules split files from client-side routes, as Front Door does: `full_path_match = "/"` rewritten to `/<asset prefix>/index.html`; one rule per file extension (`distribution_file_extensions`, 22 by default) with `path_template_match = "/{path=**}.<ext>"` rewritten to `/<asset prefix>/{path}.<ext>`, so a missing file is a 404; and a last rule `path_template_match = "/**"` rewritten to `/<asset prefix>/index.html`. No custom error response (see below). |
 | `google_certificate_manager_dns_authorization` + `google_dns_record_set` (CNAME) | Validates the domain before traffic arrives. The CNAME goes in the scope's zone, like the Front Door `_dnsauth` TXT. |
 | `google_certificate_manager_certificate` | Google-managed, for `<app>-<scope>.<domain>`. |
 | `google_certificate_manager_certificate_map` + `_entry` | One map per scope with one entry, attached to the proxy. |
@@ -164,17 +164,22 @@ new `index.html` can ask for its files through the old map. The measures:
 - **Home page route.** A route rule matches `/` exactly (`full_path_match`)
   and rewrites it to the build's `index.html`. Through the 404 and the SPA
   fallback, `/` once answered an empty 200 while a deployment propagated.
+- **Client-side routes without a 404.** Paths with a known file extension
+  are served from the build without any fallback, so a missing `.js` or
+  `.css` is a 404 (negative caching is off) instead of an `index.html` cached
+  as JavaScript or CSS. Every other path reads the build's `index.html`
+  directly. A 404 plus a custom error response that serves `index.html` does
+  not work with Cloud CDN: measured on a React app, it answers the full page
+  only the first time for each URL and an empty 200 (the right headers, no
+  body) from then on, which the CDN caches. That was also the empty 200
+  first seen during deployments. The URL map rejects regular expressions and,
+  on an `EXTERNAL_MANAGED` load balancer, a variable extension
+  (`/{path=**}.{extension=*}`); a fixed one (`/{path=**}.js`) works, so there
+  is one rule per extension. 22 extensions use about 2,000 units of the URL
+  map's complexity quota.
 - **Invalidation on every deployment.** The trigger holds the build prefix and
   the deployment id, so deploying the same build again also clears a cache an
   earlier deployment left stale.
-
-Not possible today: keeping the SPA fallback off files, as Front Door does
-with its "no file extension" rule. The URL map rejects regular expressions,
-and on an `EXTERNAL_MANAGED` load balancer it rejects a path template with a
-variable extension (`/{path=**}.{extension=*}`); it accepts a fixed one
-(`/{path=**}.js`), which would need one route rule per extension, each adding
-much to the URL map's complexity quota. So a missing file still gets
-`index.html` during the transition; the short TTL keeps it for seconds.
 
 Considered and left out for now: serving fingerprinted assets from a folder
 shared by every build (an old `index.html` keeps finding its files) plus a
@@ -296,7 +301,7 @@ A throwaway stack on a test project, one scope's chain with a private bucket:
 
 | # | Question | Result |
 |---|---|---|
-| 1 | Rewrite and SPA fallback on a backend bucket | **Works**, with the rewrite on a `prefix_match = "/"` route rule (see the URL map row). `/` and unknown paths serve the build's `index.html` with 200, existing files are served as is, and a missing file (`/assets/missing.js`) also gets `index.html` with 200. |
+| 1 | Rewrite and SPA fallback on a backend bucket | **Works**, with the rewrite on a `prefix_match = "/"` route rule (see the URL map row). `/` and unknown paths serve the build's `index.html` with 200, existing files are served as is, and a missing file (`/assets/missing.js`) also gets `index.html` with 200. Replaced later by per-extension rules: the 404 fallback answers an empty 200 from the second request on. |
 | 2 | Private assets bucket | **Works with Private Bucket Access**: `objectViewer` for the `https-lb` service agent plus `FORCE_CACHE_ALL`. Without it, GCS answers 403 `AccessDenied` through the load balancer. Granting `cloud-cdn-fill` does not help. The grant took about 30 s to apply. |
 | 3 | `gs://` asset URLs | **Accepted** by the nullplatform API on `bundle` assets. |
 | 4 | Certificate timing | Certificate Manager with DNS authorization: **active about 4 to 5 minutes** after the apply. Creating it on `scope-apply` leaves it ready before the first deployment. |

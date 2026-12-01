@@ -45,3 +45,18 @@ variable "distribution_deployment_id" {
   type        = string
   default     = ""
 }
+
+variable "distribution_file_extensions" {
+  description = "Extensions served as files from the build, without the SPA fallback (a missing one is a 404). Every other path serves index.html. One URL map rule each"
+  type        = list(string)
+  default = [
+    "js", "mjs", "css", "map", "json", "txt", "xml", "webmanifest", "html",
+    "svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "ico",
+    "woff", "woff2", "ttf", "otf", "wasm",
+  ]
+
+  validation {
+    condition     = length(var.distribution_file_extensions) >= 1 && length(var.distribution_file_extensions) <= 40 && alltrue([for e in var.distribution_file_extensions : can(regex("^[a-z0-9]+$", e))])
+    error_message = "distribution_file_extensions must hold 1 to 40 lowercase extensions, without the dot."
+  }
+}

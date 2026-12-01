@@ -48,10 +48,7 @@ resource "google_compute_url_map" "static" {
     name            = "static"
     default_service = google_compute_backend_bucket.static.id
 
-    # The home page reads the build's index.html directly. Left to the route
-    # below, "/" has no object and is served through the 404 and the SPA
-    # fallback; while a deployment propagated, that answered an empty 200 that
-    # the CDN cached.
+    # The home page reads the build's index.html directly.
     route_rules {
       priority = 1
       service  = google_compute_backend_bucket.static.id
@@ -67,33 +64,48 @@ resource "google_compute_url_map" "static" {
       }
     }
 
-    # Matching "/" makes the rewrite replace only the leading slash. In the
-    # map's default route, with no prefix matched, it replaces the whole path
-    # and every request ends on the SPA fallback.
-    route_rules {
-      priority = 2
-      service  = google_compute_backend_bucket.static.id
+    # Files, by extension: each one is served from the build, without any
+    # SPA fallback, so a missing file is a 404 (not cached) instead of an
+    # index.html served as JavaScript or CSS. The URL map rejects regular
+    # expressions and a variable extension, so there is one rule per
+    # extension, with a fixed suffix in the path template.
+    dynamic "route_rules" {
+      for_each = var.distribution_file_extensions
 
-      match_rules {
-        prefix_match = "/"
-      }
+      content {
+        priority = 10 + route_rules.key
+        service  = google_compute_backend_bucket.static.id
 
-      route_action {
-        url_rewrite {
-          path_prefix_rewrite = local.distribution_rewrite_prefix
+        match_rules {
+          path_template_match = "/{path=**}.${route_rules.value}"
+        }
+
+        route_action {
+          url_rewrite {
+            path_template_rewrite = "${local.distribution_rewrite_prefix}{path}.${route_rules.value}"
+          }
         }
       }
     }
 
-    # SPA fallback: a path with no object serves the build's index.html with
-    # 200, so client-side routes load. A missing asset gets it too.
-    default_custom_error_response_policy {
-      error_response_rule {
-        match_response_codes   = ["404"]
-        path                   = local.distribution_index_path
-        override_response_code = 200
+    # Everything else is a client-side route (/customers/123): it reads the
+    # build's index.html directly, as Front Door rewrites paths without a
+    # file extension. Not through a 404 and a custom error response: with
+    # Cloud CDN that path answers the full index.html only the first time
+    # for each URL, and an empty 200 from then on, which the CDN caches.
+    route_rules {
+      priority = 1000
+      service  = google_compute_backend_bucket.static.id
+
+      match_rules {
+        path_template_match = "/**"
       }
-      error_service = google_compute_backend_bucket.static.id
+
+      route_action {
+        url_rewrite {
+          path_template_rewrite = local.distribution_index_path
+        }
+      }
     }
   }
 }

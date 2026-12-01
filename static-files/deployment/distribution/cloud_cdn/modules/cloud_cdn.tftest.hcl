@@ -63,18 +63,51 @@ run "home_page_reads_the_build_index" {
 # =============================================================================
 # Test: Rewrite to the build prefix
 # =============================================================================
-run "rewrites_every_path_to_the_build_prefix" {
+run "serves_files_by_extension_from_the_build" {
   command = plan
 
   assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].match_rules[0].prefix_match == "/"
-    error_message = "The rewrite must match the \"/\" prefix so only the leading slash is replaced"
+    condition     = length(google_compute_url_map.static.path_matcher[0].route_rules) == 1 + length(var.distribution_file_extensions) + 1
+    error_message = "The map should hold the home page rule, one rule per file extension and the client-side route rule"
   }
 
   assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_prefix_rewrite == "/frontends/123/456/"
-    error_message = "The rewrite should point at the build prefix with a trailing slash"
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].match_rules[0].path_template_match == "/{path=**}.js"
+    error_message = "Each extension should match its own fixed suffix"
   }
+
+  assert {
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_template_rewrite == "/frontends/123/456/{path}.js"
+    error_message = "A file should be rewritten into the build prefix"
+  }
+
+  assert {
+    condition     = alltrue([for rule in google_compute_url_map.static.path_matcher[0].route_rules : length(rule.custom_error_response_policy) == 0])
+    error_message = "No rule should use a custom error response: a missing file is a 404"
+  }
+}
+
+run "file_extensions_can_be_changed" {
+  command = plan
+
+  variables {
+    distribution_file_extensions = ["js", "css"]
+  }
+
+  assert {
+    condition     = length(google_compute_url_map.static.path_matcher[0].route_rules) == 4
+    error_message = "The map should hold one rule per configured extension"
+  }
+}
+
+run "rejects_an_extension_with_a_dot" {
+  command = plan
+
+  variables {
+    distribution_file_extensions = [".js"]
+  }
+
+  expect_failures = [var.distribution_file_extensions]
 }
 
 run "matches_every_host" {
@@ -115,16 +148,34 @@ run "rewrite_prefix_for_the_bucket_root" {
 # =============================================================================
 # Test: SPA fallback
 # =============================================================================
-run "spa_fallback_serves_the_build_index" {
+run "client_side_routes_read_the_build_index" {
   command = plan
 
   assert {
     condition = (
-      google_compute_url_map.static.path_matcher[0].default_custom_error_response_policy[0].error_response_rule[0].match_response_codes == tolist(["404"]) &&
-      google_compute_url_map.static.path_matcher[0].default_custom_error_response_policy[0].error_response_rule[0].path == "/frontends/123/456/index.html" &&
-      google_compute_url_map.static.path_matcher[0].default_custom_error_response_policy[0].error_response_rule[0].override_response_code == 200
+      google_compute_url_map.static.path_matcher[0].route_rules[length(var.distribution_file_extensions) + 1].priority == 1000 &&
+      google_compute_url_map.static.path_matcher[0].route_rules[length(var.distribution_file_extensions) + 1].match_rules[0].path_template_match == "/**" &&
+      google_compute_url_map.static.path_matcher[0].route_rules[length(var.distribution_file_extensions) + 1].route_action[0].url_rewrite[0].path_template_rewrite == "/frontends/123/456/index.html"
     )
-    error_message = "A 404 should serve the build's index.html with 200"
+    error_message = "Every other path should read the build's index.html directly, after the file rules"
+  }
+
+  assert {
+    condition     = length(google_compute_url_map.static.path_matcher[0].default_custom_error_response_policy) == 0
+    error_message = "No 404 fallback: with Cloud CDN it answers an empty 200 after the first request"
+  }
+}
+
+run "client_side_routes_for_a_build_at_the_bucket_root" {
+  command = plan
+
+  variables {
+    distribution_path_prefix = "/"
+  }
+
+  assert {
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_template_rewrite == "/{path}.js"
+    error_message = "A build at the bucket root should keep the file path as is"
   }
 }
 
