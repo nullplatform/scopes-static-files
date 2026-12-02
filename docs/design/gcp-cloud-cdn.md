@@ -112,15 +112,15 @@ removed.
 
 Inputs: `distribution.gcp_distribution = "cloud_cdn"`,
 `distribution.gcp_assets_bucket` (required by the schema; env fallback
-`GCP_ASSETS_BUCKET`), the cache keys below and an optional Cloud Armor edge
-policy (see `security`). Every resource is named
+`GCP_ASSETS_BUCKET`), the cache keys below and the Cloud Armor policy link the
+security layer exposes (see `security`). Every resource is named
 `sf-<application>-<scope>-<scope id>`, truncated to 63 characters but always
 ending with the scope id.
 
 | Resource | Notes |
 |---|---|
 | `google_compute_global_address` | The scope's IP. Output as `distribution_target_domain`. |
-| `google_compute_backend_bucket` | Points to the assets bucket, `enable_cdn = true`, `cache_mode = FORCE_CACHE_ALL` (required by Private Bucket Access). Do not set `max_ttl`: that mode ignores it and the API stores 0, a permanent plan diff. `edge_security_policy` set only when `gcp_edge_security_policy` is (see `security`). One per scope (see quotas). |
+| `google_compute_backend_bucket` | Points to the assets bucket, `enable_cdn = true`, `cache_mode = FORCE_CACHE_ALL` (required by Private Bucket Access). Do not set `max_ttl`: that mode ignores it and the API stores 0, a permanent plan diff. `edge_security_policy` from `local.security_cloud_armor_policy` (null with `security/none`). One per scope (see quotas). |
 | `google_compute_url_map` | A host rule `*` to one path matcher: every host goes through the rewrite, because a rule for the scope's domain only would leave requests to the bare IP on `default_service`, which serves the whole shared bucket. In it, route rules split files from client-side routes, as Front Door does: `full_path_match = "/"` rewritten to `/<asset prefix>/index.html`; one rule per file extension (`distribution_file_extensions`, 22 by default) with `path_template_match = "/{path=**}.<ext>"` rewritten to `/<asset prefix>/{path}.<ext>`, so a missing file is a 404; and a last rule `path_template_match = "/**"` rewritten to `/<asset prefix>/index.html`. No custom error response (see below). |
 | `google_certificate_manager_dns_authorization` + `google_dns_record_set` (CNAME) | Validates the domain before traffic arrives. The CNAME goes in the scope's zone, like the Front Door `_dnsauth` TXT. |
 | `google_certificate_manager_certificate` | Google-managed, for `<app>-<scope>.<domain>`. |
@@ -194,12 +194,16 @@ every scope's access when one scope is deleted.
 
 ### `security`
 
-`gcp_security = "none"`: there is no security layer. Cloud Armor is an optional
-field of the distribution instead, `distribution.gcp_edge_security_policy`: the
-name of an existing edge security policy in the same project. The setup checks
-it is a name, not a path, and the backend bucket points to
-`projects/<provider project>/global/securityPolicies/<name>`; empty attaches
-nothing and leaves the plan unchanged.
+Same model as AWS (`security/waf`) and Azure (`security/azure_waf`): the scope
+attaches an existing policy, it never creates or edits one.
+`security.gcp_security = "none"` (default) composes `security/none`, which
+exposes `security_cloud_armor_policy = null` and leaves the plan unchanged.
+`"cloud_armor"` composes `security/cloud_armor`: its setup reads
+`security.gcp_cloud_armor_policy` (a name, not a path), checks with
+`utils/gcp_api` that the policy exists in the scope's project and is of type
+`CLOUD_ARMOR_EDGE`, and the module exposes
+`projects/<provider project>/global/securityPolicies/<name>` for
+`distribution/cloud_cdn` to attach.
 
 - **Edge policies only.** A backend bucket takes no backend security policy, so
   no preconfigured WAF rules, rate limiting or bot management. Edge policies
@@ -210,8 +214,13 @@ nothing and leaves the plan unchanged.
   invalidation. Rule changes took 1–1.5 minutes to apply in our tests.
 - **The platform team owns the policy.** It is created and edited in the
   customer's infrastructure, and one policy can serve every scope; the agent
-  can only attach it (`compute.backendBuckets.setSecurityPolicy`,
-  `compute.securityPolicies.use`). The project quota is 10 policies by default.
+  can only read and attach it (`compute.securityPolicies.get` and `use`,
+  `compute.backendBuckets.setSecurityPolicy`). Different policies per
+  environment come from the scope configuration's dimensions. The project
+  quota is 10 policies by default.
+- **Rules language limits.** Regular expressions take no capture groups (use
+  `(?:…)`), and a rule is limited to 2048 characters. The API checks
+  expressions only on apply, not on plan.
 - **Cost.** Standard tier: about USD 5 a month per policy, USD 1 per rule and
   USD 0.75 per million requests evaluated. Enterprise only applies if the
   project is enrolled in it.
@@ -226,8 +235,8 @@ nothing and leaves the plan unchanged.
   "cloud_provider": "gcp",
   "provider":     { "gcp_project": "…", "gcp_region": "us-east1", "gcp_state_bucket": "…" },
   "network":      { "gcp_network": "cloud_dns", "gcp_dns_zone_name": "…" },
-  "distribution": { "gcp_distribution": "cloud_cdn", "gcp_assets_bucket": "…", "gcp_default_ttl": 5, "gcp_edge_security_policy": "…" },
-  "security":     { "gcp_security": "none" }
+  "distribution": { "gcp_distribution": "cloud_cdn", "gcp_assets_bucket": "…", "gcp_default_ttl": 5 },
+  "security":     { "gcp_security": "cloud_armor", "gcp_cloud_armor_policy": "…" }
 }
 ```
 
@@ -243,8 +252,8 @@ agent's Kubernetes service account through Workload Identity Federation:
 - A custom role with exactly the compute permissions the chain needs, instead
   of `roles/compute.loadBalancerAdmin`. Its id comes from `name_prefix` (the
   cluster name): custom role ids are unique per project and stay reserved for
-  weeks after deletion. It includes attaching an existing Cloud Armor edge
-  policy, never creating or editing one. All its permissions exist; the
+  weeks after deletion. It includes reading and attaching an existing Cloud
+  Armor edge policy, never creating or editing one. All its permissions exist; the
   `compute.urlMaps.*`, `setLabels` and `compute.securityPolicies.use` ones are
   at the `TESTING` level for custom roles.
 - `roles/certificatemanager.editor` on the project.
@@ -333,10 +342,11 @@ A throwaway stack on a test project, one scope's chain with a private bucket:
 
 - BATS for every setup: missing fields, zone lookup, asset URL parsing
   (`gs://`, `https://storage.googleapis.com/…`, wrong bucket), scope phase
-  without an asset, edge policy given as a path.
+  without an asset; `security/cloud_armor`: missing, unreadable, non-edge or
+  path-shaped policy.
 - `tofu test` with `mock_provider "google"` for each module: rewrite prefix,
   SPA rule, invalidation trigger only on prefix change, labels, edge policy
-  attached only when set.
+  attached only with `security/cloud_armor`.
 - Integration: GCP mocks next to `aws_mocks` and `azure_mocks`.
 - `resolve_tofu_action`: the four `cloud_cdn` rows.
 

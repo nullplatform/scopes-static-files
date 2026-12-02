@@ -65,8 +65,8 @@ run "custom_role_id_is_derived_from_the_prefix" {
   }
 
   assert {
-    condition     = contains(google_project_iam_custom_role.compute.permissions, "compute.backendBuckets.setSecurityPolicy") && contains(google_project_iam_custom_role.compute.permissions, "compute.securityPolicies.use")
-    error_message = "The role should allow attaching an existing Cloud Armor edge policy to the backend bucket"
+    condition     = contains(google_project_iam_custom_role.compute.permissions, "compute.backendBuckets.setSecurityPolicy") && contains(google_project_iam_custom_role.compute.permissions, "compute.securityPolicies.use") && contains(google_project_iam_custom_role.compute.permissions, "compute.securityPolicies.get")
+    error_message = "The role should allow reading an existing Cloud Armor edge policy (security/cloud_armor preflight) and attaching it to the backend bucket"
   }
 
   assert {

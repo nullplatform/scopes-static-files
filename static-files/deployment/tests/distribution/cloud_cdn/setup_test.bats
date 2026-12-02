@@ -217,28 +217,10 @@ set_distribution() {
     "distribution_default_ttl": 5,
     "distribution_client_ttl": 5,
     "distribution_gcp_api": $gcp_api,
-    "distribution_deployment_id": "",
-    "distribution_edge_security_policy": ""
+    "distribution_deployment_id": ""
   }')
 
   assert_json_equal "$TOFU_VARIABLES" "$expected" "TOFU_VARIABLES"
-}
-
-@test "Should pass the Cloud Armor edge policy when one is configured" {
-  set_distribution '{"gcp_edge_security_policy": "only-office-ips"}'
-
-  run_cloud_cdn_setup
-
-  assert_equal "$(echo "$TOFU_VARIABLES" | jq -r .distribution_edge_security_policy)" "only-office-ips"
-}
-
-@test "Should reject a Cloud Armor edge policy given as a full path" {
-  set_distribution '{"gcp_edge_security_policy": "projects/p/global/securityPolicies/only-office-ips"}'
-
-  run source "$SCRIPT_PATH"
-
-  assert_equal "$status" "1"
-  assert_contains "$output" "❌ gcp_edge_security_policy must be the name of a Cloud Armor policy"
 }
 
 @test "Should pass the deployment id so every deployment invalidates the cache" {

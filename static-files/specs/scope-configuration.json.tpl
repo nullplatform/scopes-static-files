@@ -361,12 +361,6 @@
             "minimum": 0,
             "maximum": 31536000
           },
-          "gcp_edge_security_policy": {
-            "type": "string",
-            "title": "Cloud Armor Edge Policy",
-            "description": "Name of an existing Cloud Armor edge security policy in the same project, for example to allow only some IP ranges or countries. Created by your platform team. Leave empty to serve without one.",
-            "pattern": "^([a-z]([-a-z0-9]{0,61}[a-z0-9])?)?$"
-          },
           "azure_front_door_profile": {
             "type": "string",
             "title": "Front Door Profile",
@@ -919,14 +913,24 @@
           "gcp_security": {
             "type": "string",
             "title": "GCP Security",
-            "description": "Optional protection for the scope's load balancer. Only 'none' is available for now.",
+            "description": "Optional protection for the scope's load balancer.",
             "default": "none",
             "oneOf": [
               {
                 "const": "none",
                 "title": "None"
+              },
+              {
+                "const": "cloud_armor",
+                "title": "Cloud Armor (existing edge policy)"
               }
             ]
+          },
+          "gcp_cloud_armor_policy": {
+            "type": "string",
+            "title": "Cloud Armor Policy",
+            "description": "Name of an existing Cloud Armor edge security policy (type CLOUD_ARMOR_EDGE) in the scope's project, for example to allow only some IP ranges or countries. Created by your platform team; one policy can serve every scope.",
+            "pattern": "^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$"
           },
           "azure_waf_policy_name": {
             "type": "string",
@@ -1255,21 +1259,6 @@
                   },
                   "type": "Control",
                   "scope": "#/properties/distribution/properties/gcp_client_ttl"
-                },
-                {
-                  "rule": {
-                    "effect": "HIDE",
-                    "condition": {
-                      "scope": "#/properties/cloud_provider",
-                      "schema": {
-                        "not": {
-                          "const": "gcp"
-                        }
-                      }
-                    }
-                  },
-                  "type": "Control",
-                  "scope": "#/properties/distribution/properties/gcp_edge_security_policy"
                 },
                 {
                   "rule": {
@@ -1915,6 +1904,42 @@
                   "options": {
                     "format": "radio-cards"
                   }
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#",
+                      "schema": {
+                        "anyOf": [
+                          {
+                            "properties": {
+                              "cloud_provider": {
+                                "not": {
+                                  "const": "gcp"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "properties": {
+                              "security": {
+                                "properties": {
+                                  "gcp_security": {
+                                    "not": {
+                                      "const": "cloud_armor"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/security/properties/gcp_cloud_armor_policy"
                 },
                 {
                   "rule": {

@@ -42,6 +42,7 @@ locals {
     "compute.globalForwardingRules.setLabels",
     "compute.globalForwardingRules.update",
     "compute.globalOperations.get",
+    "compute.securityPolicies.get",
     "compute.securityPolicies.use",
     "compute.targetHttpsProxies.create",
     "compute.targetHttpsProxies.delete",

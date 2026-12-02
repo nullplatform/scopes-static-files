@@ -16,19 +16,15 @@ resource "google_compute_global_address" "static" {
   name = local.distribution_resource_name
 }
 
-# The provider's project, to build the Cloud Armor policy link. An edge policy
-# lives in the same project as the backend bucket.
-data "google_client_config" "current" {}
-
 resource "google_compute_backend_bucket" "static" {
   name        = local.distribution_resource_name
   description = "Static files of ${var.distribution_app_name}"
   bucket_name = var.distribution_bucket_name
   enable_cdn  = true
 
-  # Optional Cloud Armor edge policy (IP and geo rules, evaluated before the
-  # cache). The platform team owns it; the scope only attaches it.
-  edge_security_policy = var.distribution_edge_security_policy == "" ? null : "projects/${data.google_client_config.current.project}/global/securityPolicies/${var.distribution_edge_security_policy}"
+  # Cloud Armor edge policy from the security layer (null with security=none).
+  # The platform team owns it; the scope only attaches it.
+  edge_security_policy = local.security_cloud_armor_policy
 
   cdn_policy {
     # Required by Private Bucket Access. It ignores max_ttl (the API stores 0),

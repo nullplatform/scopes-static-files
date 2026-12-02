@@ -5,12 +5,6 @@
 # =============================================================================
 
 mock_provider "google" {
-  mock_data "google_client_config" {
-    defaults = {
-      project = "my-project"
-    }
-  }
-
   mock_resource "google_compute_global_address" {
     defaults = {
       id      = "projects/my-project/global/addresses/sf-automation-development-tools-7"
@@ -228,31 +222,21 @@ run "no_cloud_armor_policy_by_default" {
 
   assert {
     condition     = google_compute_backend_bucket.static.edge_security_policy == null
-    error_message = "Without a policy name the backend bucket should not get a Cloud Armor policy"
+    error_message = "With security=none the backend bucket should not get a Cloud Armor policy"
   }
 }
 
-run "attaches_the_cloud_armor_edge_policy" {
+run "attaches_the_cloud_armor_policy_from_the_security_layer" {
   command = plan
 
   variables {
-    distribution_edge_security_policy = "only-office-ips"
+    security_cloud_armor_policy = "projects/my-project/global/securityPolicies/only-office-ips"
   }
 
   assert {
     condition     = google_compute_backend_bucket.static.edge_security_policy == "projects/my-project/global/securityPolicies/only-office-ips"
-    error_message = "The backend bucket should point to the edge policy in the provider's project"
+    error_message = "The backend bucket should point to the policy the security layer exposes"
   }
-}
-
-run "rejects_a_cloud_armor_policy_path" {
-  command = plan
-
-  variables {
-    distribution_edge_security_policy = "projects/my-project/global/securityPolicies/only-office-ips"
-  }
-
-  expect_failures = [var.distribution_edge_security_policy]
 }
 
 run "resource_name_keeps_the_scope_id" {

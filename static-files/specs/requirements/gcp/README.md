@@ -21,7 +21,7 @@ principal://iam.googleapis.com/projects/<cluster project number>/locations/globa
 
 | Resource | Member | Role | Scope |
 |---|---|---|---|
-| Custom role `<name_prefix>_npStaticFilesCompute` | the agent | Global addresses, backend buckets, URL maps (including `invalidateCache`), target HTTPS proxies, global forwarding rules, attaching an existing Cloud Armor edge policy (`securityPolicies.use`, not create or edit) | project |
+| Custom role `<name_prefix>_npStaticFilesCompute` | the agent | Global addresses, backend buckets, URL maps (including `invalidateCache`), target HTTPS proxies, global forwarding rules, reading and attaching an existing Cloud Armor edge policy (`securityPolicies.get` and `use`, not create or edit) | project |
 | `roles/certificatemanager.editor` | the agent | DNS authorizations, certificates, certificate maps | project |
 | `roles/dns.admin` | the agent | The scope's A record and the certificate's validation CNAME | the managed zone only |
 | `roles/storage.objectAdmin` | the agent | The scopes' OpenTofu state | the state bucket, objects under `state_prefix` |
