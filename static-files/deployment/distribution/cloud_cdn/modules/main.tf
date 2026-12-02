@@ -68,6 +68,27 @@ resource "google_compute_url_map" "static" {
       }
     }
 
+    # Build-addressed files: /_b/<build>/<path> reads <path> from that build's
+    # folder (a sibling of the deployed one), whatever build is deployed. A
+    # SPA built with its public path set to /_b/<build>/ (Vite base, Webpack
+    # publicPath) finds its files on every edge while a deployment's URL map
+    # change propagates, so the old and the new index.html both load. Before
+    # the extension rules, which would read the deployed build instead.
+    route_rules {
+      priority = 5
+      service  = google_compute_backend_bucket.static.id
+
+      match_rules {
+        path_template_match = "/_b/{build=*}/{path=**}"
+      }
+
+      route_action {
+        url_rewrite {
+          path_template_rewrite = "${local.distribution_builds_root}{build}/{path}"
+        }
+      }
+    }
+
     # Files, by extension: each one is served from the build, without any
     # SPA fallback, so a missing file is a 404 (not cached) instead of an
     # index.html served as JavaScript or CSS. The URL map rejects regular

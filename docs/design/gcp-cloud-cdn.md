@@ -121,7 +121,7 @@ ending with the scope id.
 |---|---|
 | `google_compute_global_address` | The scope's IP. Output as `distribution_target_domain`. |
 | `google_compute_backend_bucket` | Points to the assets bucket, `enable_cdn = true`, `cache_mode = FORCE_CACHE_ALL` (required by Private Bucket Access). Do not set `max_ttl`: that mode ignores it and the API stores 0, a permanent plan diff. `edge_security_policy` from `local.security_cloud_armor_policy` (null with `security/none`). One per scope (see quotas). |
-| `google_compute_url_map` | A host rule `*` to one path matcher: every host goes through the rewrite, because a rule for the scope's domain only would leave requests to the bare IP on `default_service`, which serves the whole shared bucket. In it, route rules split files from client-side routes, as Front Door does: `full_path_match = "/"` rewritten to `/<asset prefix>/index.html`; one rule per file extension (`distribution_file_extensions`, 22 by default) with `path_template_match = "/{path=**}.<ext>"` rewritten to `/<asset prefix>/{path}.<ext>`, so a missing file is a 404; and a last rule `path_template_match = "/**"` rewritten to `/<asset prefix>/index.html`. No custom error response (see below). |
+| `google_compute_url_map` | A host rule `*` to one path matcher: every host goes through the rewrite, because a rule for the scope's domain only would leave requests to the bare IP on `default_service`, which serves the whole shared bucket. In it, route rules split files from client-side routes, as Front Door does: `full_path_match = "/"` rewritten to `/<asset prefix>/index.html`; `path_template_match = "/_b/{build=*}/{path=**}"` rewritten to `/<builds folder>/{build}/{path}` (the deployed build's parent, so any build of the app is addressable, see below); one rule per file extension (`distribution_file_extensions`, 22 by default) with `path_template_match = "/{path=**}.<ext>"` rewritten to `/<asset prefix>/{path}.<ext>`, so a missing file is a 404; and a last rule `path_template_match = "/**"` rewritten to `/<asset prefix>/index.html`. No custom error response (see below). |
 | `google_certificate_manager_dns_authorization` + `google_dns_record_set` (CNAME) | Validates the domain before traffic arrives. The CNAME goes in the scope's zone, like the Front Door `_dnsauth` TXT. |
 | `google_certificate_manager_certificate` | Google-managed, for `<app>-<scope>.<domain>`. |
 | `google_certificate_manager_certificate_map` + `_entry` | One map per scope with one entry, attached to the proxy. |
@@ -191,6 +191,20 @@ deployed build.
 Private Bucket Access is a grant on the shared bucket, so it lives in
 `specs/requirements/gcp`, not in the scope: a per-scope grant would revoke
 every scope's access when one scope is deleted.
+
+**Build-addressed files (optional, closes the transition window).** A URL map
+change takes minutes to propagate and is not atomic, so during a deployment a
+new `index.html` can ask for `main.<new hash>.js` on an edge still on the old
+map, which reads the old build's folder: a 404 and a broken load until the
+user reloads. The short TTL only bounds what gets cached. A SPA built with its
+public path set to `/_b/<build>/` (Vite `base`, Webpack `publicPath`) asks for
+`/_b/<build>/main.<hash>.js`, and the rule above reads that build's folder on
+every edge whatever build the map deploys, so both the old and the new
+`index.html` load. The folder name is the build's (the CI uploads to
+`frontends/<app>/<build>/`), so the app needs the build id at build time. It is
+a convention, not a field: a SPA built with `/` keeps working as before, with
+the short transition window. Every build of the app stays addressable by id,
+not only the deployed one.
 
 ### `security`
 

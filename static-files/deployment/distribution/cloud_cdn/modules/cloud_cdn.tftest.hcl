@@ -67,23 +67,55 @@ run "serves_files_by_extension_from_the_build" {
   command = plan
 
   assert {
-    condition     = length(google_compute_url_map.static.path_matcher[0].route_rules) == 1 + length(var.distribution_file_extensions) + 1
-    error_message = "The map should hold the home page rule, one rule per file extension and the client-side route rule"
+    condition     = length(google_compute_url_map.static.path_matcher[0].route_rules) == 2 + length(var.distribution_file_extensions) + 1
+    error_message = "The map should hold the home page and build-addressed rules, one rule per file extension and the client-side route rule"
   }
 
   assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].match_rules[0].path_template_match == "/{path=**}.js"
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[2].match_rules[0].path_template_match == "/{path=**}.js"
     error_message = "Each extension should match its own fixed suffix"
   }
 
   assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_template_rewrite == "/frontends/123/456/{path}.js"
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[2].route_action[0].url_rewrite[0].path_template_rewrite == "/frontends/123/456/{path}.js"
     error_message = "A file should be rewritten into the build prefix"
   }
 
   assert {
     condition     = alltrue([for rule in google_compute_url_map.static.path_matcher[0].route_rules : length(rule.custom_error_response_policy) == 0])
     error_message = "No rule should use a custom error response: a missing file is a 404"
+  }
+}
+
+run "build_addressed_files_read_their_own_build" {
+  command = plan
+
+  assert {
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].priority == 5 && google_compute_url_map.static.path_matcher[0].route_rules[1].match_rules[0].path_template_match == "/_b/{build=*}/{path=**}"
+    error_message = "The second route should match /_b/<build>/<path>, before the extension rules"
+  }
+
+  assert {
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_template_rewrite == "/frontends/123/{build}/{path}"
+    error_message = "Build-addressed files should be read from the app's builds folder, not from the deployed build"
+  }
+
+  assert {
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[2].priority == 10
+    error_message = "The extension rules should come after the build-addressed rule"
+  }
+}
+
+run "build_addressed_files_for_a_build_at_the_bucket_root" {
+  command = plan
+
+  variables {
+    distribution_path_prefix = "/456"
+  }
+
+  assert {
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_template_rewrite == "/{build}/{path}"
+    error_message = "Builds at the bucket root should be read from the bucket root"
   }
 }
 
@@ -95,8 +127,8 @@ run "file_extensions_can_be_changed" {
   }
 
   assert {
-    condition     = length(google_compute_url_map.static.path_matcher[0].route_rules) == 4
-    error_message = "The map should hold one rule per configured extension"
+    condition     = length(google_compute_url_map.static.path_matcher[0].route_rules) == 5
+    error_message = "The map should hold the home, build-addressed and catch-all rules plus one rule per configured extension"
   }
 }
 
@@ -153,9 +185,9 @@ run "client_side_routes_read_the_build_index" {
 
   assert {
     condition = (
-      google_compute_url_map.static.path_matcher[0].route_rules[length(var.distribution_file_extensions) + 1].priority == 1000 &&
-      google_compute_url_map.static.path_matcher[0].route_rules[length(var.distribution_file_extensions) + 1].match_rules[0].path_template_match == "/**" &&
-      google_compute_url_map.static.path_matcher[0].route_rules[length(var.distribution_file_extensions) + 1].route_action[0].url_rewrite[0].path_template_rewrite == "/frontends/123/456/index.html"
+      google_compute_url_map.static.path_matcher[0].route_rules[length(var.distribution_file_extensions) + 2].priority == 1000 &&
+      google_compute_url_map.static.path_matcher[0].route_rules[length(var.distribution_file_extensions) + 2].match_rules[0].path_template_match == "/**" &&
+      google_compute_url_map.static.path_matcher[0].route_rules[length(var.distribution_file_extensions) + 2].route_action[0].url_rewrite[0].path_template_rewrite == "/frontends/123/456/index.html"
     )
     error_message = "Every other path should read the build's index.html directly, after the file rules"
   }
@@ -174,7 +206,7 @@ run "client_side_routes_for_a_build_at_the_bucket_root" {
   }
 
   assert {
-    condition     = google_compute_url_map.static.path_matcher[0].route_rules[1].route_action[0].url_rewrite[0].path_template_rewrite == "/{path}.js"
+    condition     = google_compute_url_map.static.path_matcher[0].route_rules[2].route_action[0].url_rewrite[0].path_template_rewrite == "/{path}.js"
     error_message = "A build at the bucket root should keep the file path as is"
   }
 }

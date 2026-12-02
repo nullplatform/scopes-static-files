@@ -18,6 +18,12 @@ locals {
   distribution_rewrite_prefix = local.distribution_prefix_trimmed == "" ? "/" : "/${local.distribution_prefix_trimmed}/"
   distribution_index_path     = "${local.distribution_rewrite_prefix}index.html"
 
+  # Folder that holds every build of the app: the deployed build's parent
+  # ("/frontends/app/build/" -> "/frontends/app/"; a build at the bucket root
+  # or one level deep -> "/").
+  distribution_prefix_parts = local.distribution_prefix_trimmed == "" ? [] : split("/", local.distribution_prefix_trimmed)
+  distribution_builds_root  = length(local.distribution_prefix_parts) <= 1 ? "/" : "/${join("/", slice(local.distribution_prefix_parts, 0, length(local.distribution_prefix_parts) - 1))}/"
+
   distribution_invalidation_url = "https://compute.googleapis.com/compute/v1/projects/${var.gcp_provider.project}/global/urlMaps/${google_compute_url_map.static.name}/invalidateCache"
 
   distribution_invalidation_command = "'${var.distribution_gcp_api}' POST '${local.distribution_invalidation_url}' '${jsonencode({ path = "/*" })}'"
