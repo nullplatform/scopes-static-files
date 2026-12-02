@@ -2,8 +2,8 @@
 # =============================================================================
 # Unit tests for instance/list_instances
 #
-# A static scope has no pods: what runs is the CloudFront distribution, so that
-# is the single instance it reports. The platform reads this list to show the
+# A static scope has no pods: what runs is the CloudFront distribution (AWS) or
+# the load balancer (GCP), so that is the single instance it reports. The platform reads this list to show the
 # scope's instances and to decide whether a blue/green deployment is healthy
 # enough to switch traffic.
 #
@@ -20,6 +20,9 @@ setup() {
   source "$PROJECT_ROOT/testing/assertions.sh"
 
   export DISTRIBUTION_APP_NAME="automation-development-tools-7"
+
+  # No GCP metadata server outside GKE: point it where nothing answers.
+  export GCP_METADATA_URL="http://127.0.0.1:9"
 
   MOCK_DISTRIBUTIONS='{
     "DistributionList": {
@@ -108,6 +111,151 @@ run_list_instances() {
 
   assert_equal "$status" "0"
   assert_equal "$(echo "$output" | jq -r '.results | length')" "0"
+}
+
+# =============================================================================
+# GCP: the load balancer, found by the scope_id label
+# =============================================================================
+gcp_setup() {
+  export CONTEXT='{"providers": {"scope-configurations": {"cloud_provider": "gcp", "provider": {"gcp_project": "my-project"}}}}'
+  export SCOPE_ID="7"
+  aws() { echo "aws must not be called on GCP" >&2; return 1; }
+  export -f aws
+
+  export MOCK_RULES='{"items": [{"name": "sf-automation-development-tools-7", "IPAddress": "203.0.113.10", "creationTimestamp": "2026-01-01T00:00:00.000-08:00", "labels": {"scope_id": "7"}}]}'
+  export MOCK_CERTIFICATE='{"managed": {"state": "ACTIVE", "domains": ["automation-development-tools.example.com"]}}'
+  export MOCK_URL_MAP='{"pathMatchers": [{"routeRules": [
+    {"matchRules": [{"fullPathMatch": "/"}], "routeAction": {"urlRewrite": {"pathPrefixRewrite": "/frontends/123/456/index.html"}}},
+    {"matchRules": [{"prefixMatch": "/"}], "routeAction": {"urlRewrite": {"pathPrefixRewrite": "/frontends/123/456/"}}}
+  ]}]}'
+  export MOCK_FAIL=""
+
+  # Stand-in for utils/gcp_api: answers by URL, records every call.
+  export GCP_API="$BATS_TEST_TMPDIR/gcp_api"
+  export GCP_API_CALLS="$BATS_TEST_TMPDIR/calls"
+  cat > "$GCP_API" <<'EOF'
+#!/bin/bash
+echo "$1 $2" >> "$GCP_API_CALLS"
+case "$2" in
+  *"$MOCK_FAIL"*) [ -n "$MOCK_FAIL" ] && { echo "HTTP 403" >&2; exit 1; } ;;
+esac
+case "$2" in
+  *forwardingRules*) echo "$MOCK_RULES" ;;
+  *certificates/*)   echo "$MOCK_CERTIFICATE" ;;
+  *urlMaps/*)        echo "$MOCK_URL_MAP" ;;
+  *) echo "HTTP 404" >&2; exit 1 ;;
+esac
+EOF
+  chmod +x "$GCP_API"
+}
+
+@test "GCP: should report the load balancer as running when the certificate is active" {
+  gcp_setup
+
+  run source "$SCRIPT_PATH"
+
+  assert_equal "$status" "0"
+  assert_equal "$(echo "$output" | jq -r '.results | length')" "1"
+  assert_equal "$(echo "$output" | jq -r '.results[0].id')" "sf-automation-development-tools-7"
+  assert_equal "$(echo "$output" | jq -r '.results[0].state')" "Running"
+  assert_equal "$(echo "$output" | jq -r '.results[0].launch_time')" "2026-01-01T00:00:00.000-08:00"
+  assert_equal "$(echo "$output" | jq -r '.results[0].details.domain')" "automation-development-tools.example.com"
+  assert_equal "$(echo "$output" | jq -r '.results[0].details.ip')" "203.0.113.10"
+  assert_equal "$(echo "$output" | jq -r '.results[0].details.build')" "456"
+  assert_equal "$(echo "$output" | jq -r '.results[0].details.build_prefix')" "/frontends/123/456/"
+}
+
+@test "GCP: should find the forwarding rule by the scope_id label" {
+  gcp_setup
+
+  run source "$SCRIPT_PATH"
+
+  assert_contains "$(cat "$GCP_API_CALLS")" "GET https://compute.googleapis.com/compute/v1/projects/my-project/global/forwardingRules?filter=labels.scope_id%3D7"
+  assert_contains "$(cat "$GCP_API_CALLS")" "certificates/sf-automation-development-tools-7"
+  assert_contains "$(cat "$GCP_API_CALLS")" "urlMaps/sf-automation-development-tools-7"
+}
+
+@test "GCP: should report pending while the certificate is provisioning" {
+  gcp_setup
+  export MOCK_CERTIFICATE='{"managed": {"state": "PROVISIONING", "domains": ["automation-development-tools.example.com"]}}'
+
+  run source "$SCRIPT_PATH"
+
+  assert_equal "$status" "0"
+  assert_equal "$(echo "$output" | jq -r '.results[0].state')" "Pending"
+  assert_equal "$(echo "$output" | jq -r '.results[0].details.certificate')" "PROVISIONING"
+}
+
+@test "GCP: should report no instances when the scope has no load balancer" {
+  gcp_setup
+  export MOCK_RULES='{}'
+
+  run source "$SCRIPT_PATH"
+
+  assert_equal "$status" "0"
+  assert_equal "$(echo "$output" | jq -r '.results | length')" "0"
+}
+
+@test "GCP: should report unknown, without failing, when the API answers an error" {
+  gcp_setup
+  export MOCK_FAIL="forwardingRules"
+
+  run source "$SCRIPT_PATH"
+
+  assert_equal "$status" "0"
+  assert_equal "$(echo "$output" | jq -r '.results[0].state')" "Unknown"
+  assert_contains "$(echo "$output" | jq -r '.results[0].details.error')" "HTTP 403"
+}
+
+@test "GCP: should still report the load balancer when the certificate cannot be read" {
+  gcp_setup
+  export MOCK_FAIL="certificates"
+
+  run source "$SCRIPT_PATH"
+
+  assert_equal "$status" "0"
+  assert_equal "$(echo "$output" | jq -r '.results[0].state')" "Pending"
+  assert_equal "$(echo "$output" | jq -r '.results[0].details.certificate')" "UNKNOWN"
+  assert_equal "$(echo "$output" | jq -r '.results[0].details.build')" "456"
+}
+
+@test "GCP: should take the cloud provider from TOFU_PROVIDER when the context has none" {
+  gcp_setup
+  export CONTEXT='{"providers": {"scope-configurations": {"provider": {"gcp_project": "my-project"}}}}'
+  export TOFU_PROVIDER="gcp"
+
+  run source "$SCRIPT_PATH"
+
+  assert_equal "$status" "0"
+  assert_equal "$(echo "$output" | jq -r '.results[0].state')" "Running"
+}
+
+@test "GCP: should list the load balancer from an instances request, with the project from the metadata server" {
+  gcp_setup
+  # What the platform sends for the instances list: ids only, no providers.
+  export CONTEXT='{"arguments": {"application_id": ["123"], "scope_id": ["7"]}}'
+  export DISTRIBUTION_APP_NAME=""
+  mkdir -p "$BATS_TEST_TMPDIR/metadata/project"
+  echo -n "my-project" > "$BATS_TEST_TMPDIR/metadata/project/project-id"
+  export GCP_METADATA_URL="file://$BATS_TEST_TMPDIR/metadata"
+
+  run source "$SCRIPT_PATH"
+
+  assert_equal "$status" "0"
+  assert_equal "$(echo "$output" | jq -r '.results[0].id')" "sf-automation-development-tools-7"
+  assert_equal "$(echo "$output" | jq -r '.results[0].state')" "Running"
+  assert_contains "$(cat "$GCP_API_CALLS")" "projects/my-project/global/forwardingRules?filter=labels.scope_id%3D7"
+}
+
+@test "GCP: should report unknown when the context has no project" {
+  gcp_setup
+  export CONTEXT='{"providers": {"scope-configurations": {"cloud_provider": "gcp"}}}'
+
+  run source "$SCRIPT_PATH"
+
+  assert_equal "$status" "0"
+  assert_equal "$(echo "$output" | jq -r '.results[0].state')" "Unknown"
+  assert_contains "$(echo "$output" | jq -r '.results[0].details.error')" "GCP project"
 }
 
 @test "Should fail when the app name is missing" {

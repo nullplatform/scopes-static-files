@@ -1,0 +1,61 @@
+#!/bin/bash
+# =============================================================================
+# Minimal Google Cloud REST client for the GCP layers.
+#
+# The worker image ships no gcloud. The layers call the REST APIs directly
+# with a token from the GKE metadata server: the worker runs as the agent's
+# Kubernetes service account, so Workload Identity issues the token.
+#
+# Usage:
+#   gcp_api GET  <url>
+#   gcp_api POST <url> [json body]
+#
+# Token: GCP_ACCESS_TOKEN when set (local runs), otherwise the metadata server.
+#
+# Output and exit codes:
+#   0  2xx: the response body on stdout
+#   1  the API answered with an error: "HTTP <code>" and the body on stderr
+#   2  no token: "GCP_CREDENTIALS_UNAVAILABLE" on stderr
+# The token is never printed.
+# =============================================================================
+
+set -uo pipefail
+
+method="${1:-}"
+url="${2:-}"
+body="${3:-}"
+
+if [ -z "$method" ] || [ -z "$url" ]; then
+	echo "usage: gcp_api <GET|POST|...> <url> [json body]" >&2
+	exit 1
+fi
+
+token="${GCP_ACCESS_TOKEN:-}"
+if [ -z "$token" ]; then
+	metadata_url="http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
+	token_json=$(curl -sf --max-time 10 -H "Metadata-Flavor: Google" "$metadata_url" 2>/dev/null) || token_json=""
+	token=$(echo "$token_json" | jq -r '.access_token // empty' 2>/dev/null) || token=""
+	if [ -z "$token" ]; then
+		echo "GCP_CREDENTIALS_UNAVAILABLE: no token from the metadata server" >&2
+		exit 2
+	fi
+fi
+
+curl_args=(-s --max-time 60 -X "$method" -H "Authorization: Bearer $token")
+if [ -n "$body" ]; then
+	curl_args+=(-H "Content-Type: application/json" --data "$body")
+fi
+
+response_file=$(mktemp)
+http_code=$(curl "${curl_args[@]}" -o "$response_file" -w '%{http_code}' "$url") || http_code="000"
+
+if [[ "$http_code" =~ ^2 ]]; then
+	cat "$response_file"
+	rm -f "$response_file"
+	exit 0
+fi
+
+echo "HTTP $http_code" >&2
+cat "$response_file" >&2
+rm -f "$response_file"
+exit 1

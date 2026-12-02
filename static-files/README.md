@@ -43,10 +43,7 @@ This module provides infrastructure-as-code for deploying static files applicati
 │  Implementations:   Implementations:   Implementations:         │
 │  • aws              • route53          • cloudfront             │
 │  • azure            • azure_dns        • front-door             │
-│  • gcp              • cloud_dns        • amplify                │
-│                                        • firebase               │
-│                                        • gcs-cdn                │
-│                                        • static-web-apps        │
+│  • gcp              • cloud_dns        • cloud_cdn              │
 └─────────────────────────────────────────────────────────────────┘
                               │
                               ▼
@@ -77,8 +74,9 @@ new layer implementations, see the sections below.
 > and the parallel `aws_*` / `azure_*` fields in its schema). The pre-requisites,
 > Terraform example, and IAM guidance in the sections below are currently
 > **AWS-only** — they were written from a concrete AWS installation. If you
-> install on Azure (or GCP, once supported) and want to contribute the
-> equivalent sections, they are welcome.
+> install on Azure and want to contribute the equivalent sections, they are
+> welcome. For GCP, see [`specs/requirements/gcp`](specs/requirements/gcp/README.md)
+> and [`docs/design/gcp-cloud-cdn.md`](../docs/design/gcp-cloud-cdn.md).
 
 ### Pre-requisites
 
@@ -532,9 +530,9 @@ variable "aws_provider" {
 # GCP
 variable "gcp_provider" {
   type = object({
-    project = string
-    region  = string
-    bucket  = string
+    project      = string
+    region       = string
+    state_bucket = string
   })
 }
 ```
@@ -955,17 +953,21 @@ export TOFU_PROVIDER_CONTAINER=tfstate
 #### GCP
 ```bash
 export TOFU_PROVIDER=gcp
-export GOOGLE_PROJECT=my-project
-export GOOGLE_REGION=us-central1
+export GCP_PROJECT=my-project
+export GCP_REGION=us-east1
 export TOFU_PROVIDER_BUCKET=my-state-bucket
+export GCP_ASSETS_BUCKET=my-frontend-builds
+# Credentials: Application Default Credentials (gcloud auth application-default
+# login). utils/gcp_api uses GCP_ACCESS_TOKEN when set instead of the GKE
+# metadata server: export GCP_ACCESS_TOKEN=$(gcloud auth print-access-token)
 ```
 
 ### Layer Selection
 
 ```bash
 export NETWORK_LAYER=route53        # or: azure_dns, cloud_dns
-export DISTRIBUTION_LAYER=cloudfront # or: front-door
-export SECURITY_LAYER=none           # or: waf (CloudFront only)
+export DISTRIBUTION_LAYER=cloudfront # or: front-door, cloud_cdn
+export SECURITY_LAYER=none           # or: waf (CloudFront), azure_waf (Front Door), cloud_armor (Cloud CDN)
 ```
 
 ### Security: attaching a WAFv2 WebACL
@@ -1009,6 +1011,29 @@ Behavior:
   `security/none` module exposes `security_web_acl_arn = null` and no
   WAFv2 data source is ever invoked, so no extra IAM permission is
   required.
+
+### Security: attaching a Cloud Armor edge policy (GCP)
+
+Cloud CDN backend buckets can optionally be associated with an existing
+**Cloud Armor edge security policy**, the same model as the WebACL above:
+
+| Field | Value |
+|---|---|
+| `security.gcp_security` | `"none"` (default) or `"cloud_armor"` |
+| `security.gcp_cloud_armor_policy` | Name of an existing policy with `type=CLOUD_ARMOR_EDGE` in the scope's project |
+
+- **Edge policies only.** Backend buckets take no backend security policy:
+  rules match on IPs, countries, ASNs and request headers, method, path,
+  query and scheme. No preconfigured WAF rules, rate limiting or bot
+  management.
+- `security/cloud_armor/setup` reads the policy with `utils/gcp_api` before
+  `tofu apply` (fails fast if it is missing, unreadable or not an edge
+  policy) and the module exposes `security_cloud_armor_policy`;
+  `distribution/cloud_cdn` plugs it into the backend bucket's
+  `edge_security_policy`. `security/none` exposes `null`.
+- The platform team creates the policy and its rules; one policy can serve
+  every scope of an environment, and a rule change applies without a
+  deployment. The agent only reads and attaches it.
 
 ---
 

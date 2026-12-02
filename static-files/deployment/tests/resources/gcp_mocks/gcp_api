@@ -1,0 +1,28 @@
+#!/bin/bash
+# Mock utils/gcp_api for testing (the GCP layers call it through $GCP_API).
+# Set GCP_API_MOCK_RESPONSE to the path of the mock file to return
+# Set GCP_API_MOCK_EXIT_CODE to the exit code (default: 0). A non-zero code
+# prints the file on stderr, as the real helper does with "HTTP <code>" + body.
+# Every call is appended to GCP_API_MOCK_CALLS when set.
+
+if [ -n "${GCP_API_MOCK_CALLS:-}" ]; then
+  echo "$*" >>"$GCP_API_MOCK_CALLS"
+fi
+
+if [ -z "${GCP_API_MOCK_RESPONSE:-}" ]; then
+  echo "GCP_API_MOCK_RESPONSE not set" >&2
+  exit 1
+fi
+
+if [ -f "$GCP_API_MOCK_RESPONSE" ]; then
+  exit_code="${GCP_API_MOCK_EXIT_CODE:-0}"
+  if [ "$exit_code" -eq 0 ]; then
+    cat "$GCP_API_MOCK_RESPONSE"
+  else
+    cat "$GCP_API_MOCK_RESPONSE" >&2
+  fi
+  exit "$exit_code"
+else
+  echo "Mock file not found: $GCP_API_MOCK_RESPONSE" >&2
+  exit 1
+fi

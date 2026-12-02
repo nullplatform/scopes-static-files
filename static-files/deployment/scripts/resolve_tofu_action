@@ -4,16 +4,18 @@
 #
 # Scope and deployment workflows are shared by every cloud. Each one declares
 # its phase (STATIC_FILES_PHASE); this step maps phase and distribution layer
-# to the OpenTofu action. On Azure (front-door) the scope owns the Front Door
-# resources: create/update apply them, delete destroys them, and deleting a
-# deployment changes nothing. On AWS (cloudfront) the first deployment still
-# owns everything, so scope actions skip and deleting a deployment destroys.
+# to the OpenTofu action. On Azure (front-door) and GCP (cloud_cdn) the scope
+# owns its resources: create/update apply them, delete destroys them, and
+# deleting a deployment changes nothing. On GCP that also lets the certificate
+# become active before the first deployment. On AWS (cloudfront) the first
+# deployment still owns everything, so scope actions skip and deleting a
+# deployment destroys.
 #
-#   phase              front-door  cloudfront
-#   scope-apply        apply       skip
-#   scope-delete       destroy     skip
-#   deployment-apply   apply       apply
-#   deployment-delete  skip        destroy
+#   phase              front-door  cloud_cdn  cloudfront
+#   scope-apply        apply       apply      skip
+#   scope-delete       destroy     destroy    skip
+#   deployment-apply   apply       apply      apply
+#   deployment-delete  skip        skip       destroy
 # =============================================================================
 
 set -euo pipefail
@@ -25,7 +27,7 @@ if [ -z "${STATIC_FILES_PHASE:-}" ]; then
 fi
 
 case "${DISTRIBUTION_LAYER:-}" in
-front-door | cloudfront) ;;
+front-door | cloud_cdn | cloudfront) ;;
 *)
 	echo "   ❌ Unknown distribution layer '${DISTRIBUTION_LAYER:-}'"
 	echo ""
@@ -41,12 +43,12 @@ front-door | cloudfront) ;;
 esac
 
 case "$STATIC_FILES_PHASE:$DISTRIBUTION_LAYER" in
-scope-apply:front-door) TOFU_ACTION="apply" ;;
+scope-apply:front-door | scope-apply:cloud_cdn) TOFU_ACTION="apply" ;;
 scope-apply:cloudfront) TOFU_ACTION="skip" ;;
-scope-delete:front-door) TOFU_ACTION="destroy" ;;
+scope-delete:front-door | scope-delete:cloud_cdn) TOFU_ACTION="destroy" ;;
 scope-delete:cloudfront) TOFU_ACTION="skip" ;;
 deployment-apply:*) TOFU_ACTION="apply" ;;
-deployment-delete:front-door) TOFU_ACTION="skip" ;;
+deployment-delete:front-door | deployment-delete:cloud_cdn) TOFU_ACTION="skip" ;;
 deployment-delete:cloudfront) TOFU_ACTION="destroy" ;;
 *)
 	echo "   ❌ Unknown STATIC_FILES_PHASE '$STATIC_FILES_PHASE'"

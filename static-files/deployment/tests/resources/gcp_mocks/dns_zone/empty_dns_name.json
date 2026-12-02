@@ -1,0 +1,5 @@
+{
+  "kind": "dns#managedZone",
+  "name": "example-com",
+  "visibility": "public"
+}

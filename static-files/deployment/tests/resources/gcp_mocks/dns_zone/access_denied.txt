@@ -1,0 +1,2 @@
+HTTP 403
+{"error":{"code":403,"message":"Forbidden","status":"PERMISSION_DENIED"}}

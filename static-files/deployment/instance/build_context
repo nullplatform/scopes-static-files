@@ -3,14 +3,26 @@
 #
 # The distribution layer names it "<application>-<scope>-<scope id>", so the
 # same three fields identify it when listing instances.
+#
+# When the platform asks for the instances list it sends only
+# {"arguments": {"application_id", "scope_id"}}, without slugs. The GCP
+# listing needs nothing else: it finds the load balancer by the scope_id
+# label. Ids may come as lists.
 
 set -uo pipefail
 
 application_slug=$(echo "$CONTEXT" | jq -r '.application.slug // empty')
 scope_slug=$(echo "$CONTEXT" | jq -r '.scope.slug // empty')
 scope_id=$(echo "$CONTEXT" | jq -r '.scope.id // empty')
+argument_scope_id=$(echo "$CONTEXT" | jq -r '.arguments.scope_id // empty | if type == "array" then .[0] else . end' 2>/dev/null)
 
-if [ -z "$scope_slug" ] || [ -z "$scope_id" ] || [ -z "$application_slug" ]; then
+if [ -n "$scope_slug" ] && [ -n "$scope_id" ] && [ -n "$application_slug" ]; then
+	DISTRIBUTION_APP_NAME="$application_slug-$scope_slug-$scope_id"
+	SCOPE_ID="$scope_id"
+elif [ -n "$argument_scope_id" ]; then
+	DISTRIBUTION_APP_NAME=""
+	SCOPE_ID="$argument_scope_id"
+else
 	echo "   ❌ Could not resolve the scope from the context" >&2
 	echo "" >&2
 	echo "  💡 Possible causes:" >&2
@@ -21,8 +33,5 @@ if [ -z "$scope_slug" ] || [ -z "$scope_id" ] || [ -z "$application_slug" ]; the
 	echo "" >&2
 	exit 1
 fi
-
-DISTRIBUTION_APP_NAME="$application_slug-$scope_slug-$scope_id"
-SCOPE_ID="$scope_id"
 
 export DISTRIBUTION_APP_NAME SCOPE_ID

@@ -55,3 +55,12 @@ phase_of() {
     assert_equal "$status" "0"
   done
 }
+
+@test "ensure_asset_name runs last, after tofu, so only a created scope gets its asset name" {
+  local steps
+  steps=$(grep -E '^\s*- name:' "$STATIC_DIR/deployment/workflows/initial.yaml" | sed -E 's/.*name: *//')
+
+  assert_equal "$(echo "$steps" | tail -1)" "ensure_asset_name"
+  assert_equal "$(echo "$steps" | tail -2 | head -1)" "tofu"
+}
+

@@ -72,7 +72,7 @@ if [ -z "$TOFU_PROVIDER" ]; then
 	echo "    • The 'cloud_provider' field is not set in the provider"
 	echo ""
 	echo "  🔧 How to fix:"
-	echo "    • Configure a scope-configurations provider with 'cloud_provider' set to 'aws' or 'azure'"
+	echo "    • Configure a scope-configurations provider with 'cloud_provider' set to 'aws', 'azure' or 'gcp'"
 	echo "    • Or set the TOFU_PROVIDER environment variable"
 	exit 1
 fi
@@ -138,7 +138,14 @@ TOFU_VARIABLES={}
 
 tf_state_key="nullplatform/scopes/static-files/$namespace_slug/$application_slug/$scope_slug-$scope_id"
 
-TOFU_INIT_VARIABLES="${TOFU_INIT_VARIABLES:-} -backend-config=key=$tf_state_key"
+# The s3 and azurerm backends name the state with "key"; gcs names it with
+# "prefix" (a directory holding default.tfstate) and rejects "key".
+case "$TOFU_PROVIDER" in
+gcp) tf_state_backend_setting="prefix" ;;
+*) tf_state_backend_setting="key" ;;
+esac
+
+TOFU_INIT_VARIABLES="${TOFU_INIT_VARIABLES:-} -backend-config=$tf_state_backend_setting=$tf_state_key"
 
 TOFU_MODULE_DIR="$SERVICE_PATH/output/$scope_id"
 if [ -n "${NP_OUTPUT_DIR:-}" ]; then

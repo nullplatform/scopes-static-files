@@ -60,6 +60,34 @@
             ]
           }
         }
+      },
+      "else": {
+        "if": {
+          "properties": {
+            "cloud_provider": {
+              "const": "gcp"
+            }
+          },
+          "required": [
+            "cloud_provider"
+          ]
+        },
+        "then": {
+          "properties": {
+            "provider": {
+              "required": [
+                "gcp_project",
+                "gcp_region",
+                "gcp_state_bucket"
+              ]
+            },
+            "distribution": {
+              "required": [
+                "gcp_assets_bucket"
+              ]
+            }
+          }
+        }
       }
     },
     "properties": {
@@ -75,6 +103,10 @@
           {
             "const": "azure",
             "title": "Microsoft Azure"
+          },
+          {
+            "const": "gcp",
+            "title": "Google Cloud"
           }
         ],
         "default": "aws"
@@ -247,6 +279,23 @@
                 "title": "Storage account key"
               }
             ]
+          },
+          "gcp_project": {
+            "type": "string",
+            "title": "GCP Project ID",
+            "description": "ID of the Google Cloud project where resources will be deployed",
+            "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+          },
+          "gcp_region": {
+            "type": "string",
+            "title": "GCP Region",
+            "description": "Google Cloud region for regional resources, for example us-east1 or southamerica-east1. The load balancer and Cloud CDN are global.",
+            "pattern": "^[a-z]+-[a-z]+[0-9]+$"
+          },
+          "gcp_state_bucket": {
+            "type": "string",
+            "title": "GCS State Bucket",
+            "description": "Cloud Storage bucket name for storing OpenTofu state (the gcs backend locks natively)"
           }
         },
         "description": "Cloud provider settings, credentials, and state backend"
@@ -278,6 +327,39 @@
                 "title": "Azure Front Door (Standard/Premium)"
               }
             ]
+          },
+          "gcp_distribution": {
+            "type": "string",
+            "title": "GCP Distribution",
+            "description": "CDN distribution for serving static files",
+            "default": "cloud_cdn",
+            "oneOf": [
+              {
+                "const": "cloud_cdn",
+                "title": "Cloud CDN (one HTTPS load balancer per scope)"
+              }
+            ]
+          },
+          "gcp_assets_bucket": {
+            "type": "string",
+            "title": "Assets Bucket",
+            "description": "Private Cloud Storage bucket where CI uploads the builds. The load balancer reads it through Private Bucket Access."
+          },
+          "gcp_default_ttl": {
+            "type": "integer",
+            "title": "Edge Cache TTL (seconds)",
+            "description": "How long Cloud CDN keeps a response at the edge. Keep it short: a deployment takes minutes to reach every edge, and until then an edge can cache the previous index.html again for this long.",
+            "default": 5,
+            "minimum": 0,
+            "maximum": 31536000
+          },
+          "gcp_client_ttl": {
+            "type": "integer",
+            "title": "Browser Cache TTL (seconds)",
+            "description": "How long browsers may keep a response. Keep it short so a new index.html shows up soon after a deployment. Cannot exceed the edge TTL.",
+            "default": 5,
+            "minimum": 0,
+            "maximum": 31536000
           },
           "azure_front_door_profile": {
             "type": "string",
@@ -761,6 +843,28 @@
             "type": "string",
             "title": "DNS Zone Resource Group",
             "description": "Resource group containing the Azure DNS zone"
+          },
+          "gcp_network": {
+            "type": "string",
+            "title": "GCP DNS Provider",
+            "description": "DNS provider for managing records",
+            "default": "cloud_dns",
+            "oneOf": [
+              {
+                "const": "cloud_dns",
+                "title": "Cloud DNS"
+              }
+            ]
+          },
+          "gcp_dns_zone_name": {
+            "type": "string",
+            "title": "Managed Zone Name",
+            "description": "Cloud DNS public managed zone resource name, not the domain (e.g., example-com for example.com)"
+          },
+          "gcp_dns_project": {
+            "type": "string",
+            "title": "Managed Zone Project",
+            "description": "Project that holds the managed zone. Leave empty when it is the project of the provider settings."
           }
         },
         "description": "DNS and network settings"
@@ -805,6 +909,28 @@
                 "title": "Azure Front Door WAF"
               }
             ]
+          },
+          "gcp_security": {
+            "type": "string",
+            "title": "GCP Security",
+            "description": "Optional protection for the scope's load balancer.",
+            "default": "none",
+            "oneOf": [
+              {
+                "const": "none",
+                "title": "None"
+              },
+              {
+                "const": "cloud_armor",
+                "title": "Cloud Armor (existing edge policy)"
+              }
+            ]
+          },
+          "gcp_cloud_armor_policy": {
+            "type": "string",
+            "title": "Cloud Armor Policy",
+            "description": "Name of an existing Cloud Armor edge security policy (type CLOUD_ARMOR_EDGE) in the scope's project, for example to allow only some IP ranges or countries. Created by your platform team; one policy can serve every scope.",
+            "pattern": "^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$"
           },
           "azure_waf_policy_name": {
             "type": "string",
@@ -1001,6 +1127,69 @@
                   "options": {
                     "format": "radio-cards"
                   }
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Label",
+                  "text": "> **ℹ️ Agent Credentials (Workload Identity)**\n\nThe nullplatform agent authenticates through GKE Workload Identity: no keys. The scope worker runs as the agent's Kubernetes service account, and these roles are granted to that principal (`principal://…/subject/ns/<agent namespace>/sa/<agent service account>`):\n\n- **Compute** — global address, backend bucket, URL map (including cache invalidation), target HTTPS proxy and global forwarding rule\n- **Certificate Manager** — DNS authorization, certificate and certificate map\n- **Cloud DNS** — record management on the public managed zone\n- **Cloud Storage** — object admin on the state bucket, bucket metadata read on the assets bucket\n\nThe load balancer reads the assets bucket through Private Bucket Access: grant `roles/storage.objectViewer` on it to `service-<project number>@https-lb.iam.gserviceaccount.com`. The `static-files/specs/requirements/gcp` module grants all of the above.\n\n**Prerequisites per environment:** a Cloud DNS public zone, a private assets bucket and a state bucket, and the `compute`, `certificatemanager` and `dns` APIs enabled.",
+                  "options": {
+                    "format": "markdown"
+                  }
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/provider/properties/gcp_project"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/provider/properties/gcp_region"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/provider/properties/gcp_state_bucket"
                 }
               ]
             },
@@ -1008,6 +1197,69 @@
               "type": "Category",
               "label": "Distribution",
               "elements": [
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/distribution/properties/gcp_distribution",
+                  "options": {
+                    "format": "radio-cards"
+                  }
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/distribution/properties/gcp_assets_bucket"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/distribution/properties/gcp_default_ttl"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/distribution/properties/gcp_client_ttl"
+                },
                 {
                   "rule": {
                     "effect": "HIDE",
@@ -1580,6 +1832,54 @@
                   },
                   "type": "Control",
                   "scope": "#/properties/network/properties/azure_dns_zone_resource_group"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/network/properties/gcp_network",
+                  "options": {
+                    "format": "radio-cards"
+                  }
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/network/properties/gcp_dns_zone_name"
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/network/properties/gcp_dns_project"
                 }
               ]
             },
@@ -1587,6 +1887,60 @@
               "type": "Category",
               "label": "Security",
               "elements": [
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#/properties/cloud_provider",
+                      "schema": {
+                        "not": {
+                          "const": "gcp"
+                        }
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/security/properties/gcp_security",
+                  "options": {
+                    "format": "radio-cards"
+                  }
+                },
+                {
+                  "rule": {
+                    "effect": "HIDE",
+                    "condition": {
+                      "scope": "#",
+                      "schema": {
+                        "anyOf": [
+                          {
+                            "properties": {
+                              "cloud_provider": {
+                                "not": {
+                                  "const": "gcp"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "properties": {
+                              "security": {
+                                "properties": {
+                                  "gcp_security": {
+                                    "not": {
+                                      "const": "cloud_armor"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "type": "Control",
+                  "scope": "#/properties/security/properties/gcp_cloud_armor_policy"
+                },
                 {
                   "rule": {
                     "effect": "HIDE",
