@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.4.1](https://github.com/nullplatform/scopes-static-files/compare/v4.4.0...v4.4.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **deps:** update dependency opentofu/opentofu to v1.13.11 ([#87](https://github.com/nullplatform/scopes-static-files/issues/87)) ([27707fc](https://github.com/nullplatform/scopes-static-files/commit/27707fcf0fcbe365910fa5702b0e53b4dca4b766))
+
 ## [4.4.0](https://github.com/nullplatform/scopes-static-files/compare/v4.3.0...v4.4.0) (2026-12-09)
 
 
