@@ -1,5 +1,35 @@
 # Changelog
 
+## [4.4.0](https://github.com/nullplatform/scopes-static-files/compare/v4.3.0...v4.4.0) (2026-12-09)
+
+
+### Features
+
+* **gcp:** add the Cloud CDN distribution layer ([a5560ac](https://github.com/nullplatform/scopes-static-files/commit/a5560ac5c35757d67687ff68c756feabadf69b55))
+* **gcp:** add the Cloud DNS network layer ([24e84a8](https://github.com/nullplatform/scopes-static-files/commit/24e84a83a8ab14e40d1fafc16677312756b36039))
+* **gcp:** add the GCP provider layer and the cloud_cdn lifecycle ([72508f0](https://github.com/nullplatform/scopes-static-files/commit/72508f0c0a6f32cd5a4c7e5dfa8fa7522512fbd5))
+* **gcp:** add the GCP requirements module ([127cd9a](https://github.com/nullplatform/scopes-static-files/commit/127cd9a3c7ec2a5eb0a15973fd8833f45c8c3c81))
+* **gcp:** attach an optional Cloud Armor edge policy to the backend bucket ([2e0fc59](https://github.com/nullplatform/scopes-static-files/commit/2e0fc59c35bb4bc4e47921ac7efc55a196798d7b))
+* **gcp:** GCP support with Cloud DNS and Cloud CDN ([a9c606c](https://github.com/nullplatform/scopes-static-files/commit/a9c606caf578c3693067b0cbd39692cee1383575))
+* **gcp:** list the scope's load balancer as its instance ([2f22320](https://github.com/nullplatform/scopes-static-files/commit/2f22320e9f2ed6dd7ef7d2ddd155a63ae3cb7beb))
+* **gcp:** report a placeholder instance for GCP scopes ([11f35a1](https://github.com/nullplatform/scopes-static-files/commit/11f35a1ae71c23b95bb62e778283566924cfe484))
+* **gcp:** serve build-addressed files from their own build folder ([0f13227](https://github.com/nullplatform/scopes-static-files/commit/0f132274aa270eaf813b31c03e2589caee1fc97c))
+* **scope:** give new scopes their asset name ([c772692](https://github.com/nullplatform/scopes-static-files/commit/c772692c9e617f723410cb134cea035787525772))
+
+
+### Bug Fixes
+
+* **gcp:** drop resource tags without a value from the labels ([90e7142](https://github.com/nullplatform/scopes-static-files/commit/90e71422124a1bc340c33ad4e40f83c4d90a881b))
+* **gcp:** drop the assets bucket read grant and use neutral test values ([c2b9e15](https://github.com/nullplatform/scopes-static-files/commit/c2b9e1515f7418dc1d44b62d974ca1dacdb8657f))
+* **gcp:** drop the files route the load balancer rejects ([9a20b94](https://github.com/nullplatform/scopes-static-files/commit/9a20b94a38a1c1032c3c5b6a768154c0028bcbaf))
+* **gcp:** grant the agent read access to the assets bucket metadata ([740af80](https://github.com/nullplatform/scopes-static-files/commit/740af80cc1c8707c2be3c5533a70c23ce6271b4f))
+* **gcp:** keep the page whole while a deployment propagates ([1e10cea](https://github.com/nullplatform/scopes-static-files/commit/1e10ceaa4b1f4e0480c1635e3b9e473350c86b7f))
+* **gcp:** keep the SPA fallback off files and default the TTLs to 5 s ([a4b0aaf](https://github.com/nullplatform/scopes-static-files/commit/a4b0aaf14431dd38e68794c5a370fbc2dc7ab0df))
+* **gcp:** list instances from the platform's instances request ([711f2d0](https://github.com/nullplatform/scopes-static-files/commit/711f2d0af2f6bbd2959580dea29b491da4e928ab))
+* **gcp:** serve client-side routes without the 404 fallback ([8169974](https://github.com/nullplatform/scopes-static-files/commit/8169974326aecb533744d3af02e933ccdefe3c8f))
+* **gcp:** serve the home page directly and invalidate on every deployment ([4188c01](https://github.com/nullplatform/scopes-static-files/commit/4188c01cf369da669c19347369b15f24aa24f4d7))
+* **gcp:** use a short edge TTL instead of shared assets ([e125294](https://github.com/nullplatform/scopes-static-files/commit/e12529461a945b7c2b2d4799539a247c4c29e723))
+
 ## [4.3.0](https://github.com/nullplatform/scopes-static-files/compare/v4.2.0...v4.3.0) (2026-11-23)
 
 
