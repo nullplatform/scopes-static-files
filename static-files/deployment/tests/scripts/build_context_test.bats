@@ -108,6 +108,7 @@ run_build_context() {
 
 	assert_equal "$status" "1"
 	assert_contains "$output" "❌ cloud_provider is not configured"
+	assert_contains "$output" "'aws', 'azure' or 'gcp'"
 	assert_contains "$output" "scope-configurations provider"
 }
 
@@ -151,6 +152,28 @@ run_build_context() {
 	run_build_context
 
 	assert_contains "$TOFU_INIT_VARIABLES" "key=nullplatform/scopes/static-files/tools/automation/development-tools-$scope_id"
+}
+
+@test "Should name the state with key on AWS (s3 backend)" {
+	run_build_context
+
+	assert_contains "$TOFU_INIT_VARIABLES" "-backend-config=key=nullplatform/scopes/static-files/tools/automation/development-tools-$scope_id"
+}
+
+@test "Should name the state with prefix on GCP (gcs backend rejects key)" {
+	export NP_MOCK_PROVIDER_LIST="$SCOPE_CFG_MOCKS/provider_list_empty.json"
+	CONTEXT=$(echo "$CONTEXT" | jq 'del(.providers["scope-configurations"].cloud_provider)
+		| del(.providers["scope-configurations"].network.aws_network)
+		| del(.providers["scope-configurations"].distribution.aws_distribution)')
+	export TOFU_PROVIDER="gcp"
+	export NETWORK_LAYER="cloud_dns"
+	export DISTRIBUTION_LAYER="cloud_cdn"
+
+	run_build_context
+
+	assert_equal "$TOFU_PROVIDER" "gcp"
+	assert_contains "$TOFU_INIT_VARIABLES" "-backend-config=prefix=nullplatform/scopes/static-files/tools/automation/development-tools-$scope_id"
+	assert_equal "$(echo "$TOFU_INIT_VARIABLES" | grep -c -- '-backend-config=key=')" "0"
 }
 
 # =============================================================================

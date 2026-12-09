@@ -1,0 +1,2 @@
+HTTP 404
+{"error":{"code":404,"message":"The 'parameters.managedZone' resource named 'example-com' does not exist.","status":"NOT_FOUND"}}

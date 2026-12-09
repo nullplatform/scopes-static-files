@@ -1,0 +1,210 @@
+#!/bin/bash
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/../../scripts/get_config_value"
+
+# REST client (the worker ships no gcloud). Overridable for tests.
+GCP_API="${GCP_API:-$SCRIPT_DIR/../../../utils/gcp_api}"
+
+echo "🔍 Validating Cloud DNS network configuration..."
+echo ""
+
+dns_zone_name=$(get_config_value \
+	--provider '.providers["scope-configurations"].network.gcp_dns_zone_name' \
+	--provider '.providers["cloud-providers"].networking.public_dns_zone_name')
+
+if [ -z "$dns_zone_name" ]; then
+	echo "   ❌ dns_zone_name is not configured"
+	echo ""
+	echo "  💡 Possible causes:"
+	echo "    • The scope-configurations provider is missing 'network.gcp_dns_zone_name'"
+	echo "    • No cloud-providers provider with 'networking.public_dns_zone_name' at this NRN level"
+	echo ""
+	echo "  🔧 How to fix:"
+	echo "    • Set 'network.gcp_dns_zone_name' in the scope-configurations provider (the managed zone resource name, not the domain)"
+	echo "    • Or set 'networking.public_dns_zone_name' in the cloud-providers provider"
+	echo ""
+	exit 1
+fi
+echo "   ✅ dns_zone_name=$dns_zone_name"
+
+# The zone may live in another project (a shared DNS project); it defaults to
+# the project the scope deploys to.
+dns_project=$(get_config_value \
+	--provider '.providers["scope-configurations"].network.gcp_dns_project' \
+	--provider '.providers["scope-configurations"].provider.gcp_project' \
+	--env GCP_PROJECT)
+
+if [ -z "$dns_project" ]; then
+	echo "   ❌ dns_project is not configured"
+	echo ""
+	echo "  💡 Possible causes:"
+	echo "    • Neither 'network.gcp_dns_project' nor 'provider.gcp_project' is set"
+	echo ""
+	echo "  🔧 How to fix:"
+	echo "    • Set 'provider.gcp_project' in the scope-configurations provider"
+	echo "    • Or set 'network.gcp_dns_project' when the zone lives in another project"
+	echo ""
+	exit 1
+fi
+echo "   ✅ dns_project=$dns_project"
+
+application_slug=$(echo "$CONTEXT" | jq -r .application.slug)
+scope_slug=$(echo "$CONTEXT" | jq -r .scope.slug)
+scope_id=$(echo "$CONTEXT" | jq -r .scope.id)
+
+echo ""
+echo "   📡 Verifying Cloud DNS managed zone..."
+
+stderr_file=$(mktemp)
+zone_output=$("$GCP_API" GET "https://dns.googleapis.com/dns/v1/projects/$dns_project/managedZones/$dns_zone_name" 2>"$stderr_file") && api_exit_code=0 || api_exit_code=$?
+api_stderr=$(cat "$stderr_file")
+rm -f "$stderr_file"
+
+if [ "$api_exit_code" -ne 0 ]; then
+	echo ""
+	echo "   ❌ Failed to fetch Cloud DNS managed zone information"
+	echo ""
+
+	if echo "$api_stderr" | grep -q "GCP_CREDENTIALS_UNAVAILABLE\|HTTP 401"; then
+		echo "  🔑 Error: GCP credentials issue"
+		echo ""
+		echo "  💡 Possible causes:"
+		echo "    • The agent's Kubernetes service account is not set up for Workload Identity"
+		echo "    • The worker cannot reach the GKE metadata server"
+		echo ""
+		echo "  🔧 How to fix:"
+		echo "    • Check Workload Identity is enabled on the cluster and the node pool"
+		echo "    • Check the roles are granted to the agent's principal (specs/requirements/gcp)"
+
+	elif echo "$api_stderr" | grep -q "HTTP 404"; then
+		echo "  🔎 Error: Managed zone '$dns_zone_name' does not exist in project '$dns_project'"
+		echo ""
+		echo "  💡 Possible causes:"
+		echo "    • The zone name is incorrect (it is the managed zone resource name, not the domain)"
+		echo "    • The zone lives in another project"
+		echo ""
+		echo "  🔧 How to fix:"
+		echo "    • List the zones: gcloud dns managed-zones list --project $dns_project"
+		echo "    • Set 'network.gcp_dns_zone_name' (and 'network.gcp_dns_project' if needed) in the scope-configurations provider"
+
+	elif echo "$api_stderr" | grep -q "HTTP 403"; then
+		echo "  🔒 Error: Permission denied when reading Cloud DNS"
+		echo ""
+		echo "  💡 Possible causes:"
+		echo "    • The agent's principal has no role on the managed zone"
+		echo "    • The Cloud DNS API is not enabled in project '$dns_project'"
+		echo ""
+		echo "  🔧 How to fix:"
+		echo "    • Grant roles/dns.admin on the managed zone to the agent's principal (specs/requirements/gcp)"
+		echo "    • Enable the API: gcloud services enable dns.googleapis.com --project $dns_project"
+
+	else
+		echo "  📋 Error details:"
+		echo "$api_stderr" | sed 's/^/    /'
+	fi
+
+	echo ""
+	exit 1
+fi
+
+zone_visibility=$(echo "$zone_output" | jq -r '.visibility // "public"')
+if [ "$zone_visibility" != "public" ]; then
+	echo ""
+	echo "   ❌ Managed zone '$dns_zone_name' is $zone_visibility"
+	echo ""
+	echo "  💡 Possible causes:"
+	echo "    • A private zone was configured: the scope's domain has to resolve on the internet"
+	echo ""
+	echo "  🔧 How to fix:"
+	echo "    • Set 'network.gcp_dns_zone_name' to the public managed zone"
+	echo ""
+	exit 1
+fi
+
+network_domain=$(echo "$zone_output" | jq -r '.dnsName // empty' | sed 's/\.$//')
+
+if [ -z "$network_domain" ]; then
+	echo ""
+	echo "   ❌ Failed to extract domain name from managed zone response"
+	echo ""
+	echo "  💡 Possible causes:"
+	echo "    • The managed zone response has no dnsName"
+	echo ""
+	echo "  🔧 How to fix:"
+	echo "    • Verify the zone: gcloud dns managed-zones describe $dns_zone_name --project $dns_project"
+	echo ""
+	exit 1
+fi
+
+echo "   ✅ domain=$network_domain"
+
+network_subdomain="$application_slug-$scope_slug"
+echo "   ✅ subdomain=$network_subdomain"
+
+TOFU_VARIABLES=$(echo "$TOFU_VARIABLES" | jq \
+	--arg dns_zone_name "$dns_zone_name" \
+	--arg dns_project "$dns_project" \
+	--arg domain "$network_domain" \
+	--arg subdomain "$network_subdomain" \
+	'. + {
+    network_dns_zone_name: $dns_zone_name,
+    network_dns_project: $dns_project,
+    network_domain: $domain,
+    network_subdomain: $subdomain
+  }')
+
+scope_domain="$network_subdomain.$network_domain"
+
+# A destroy (delete-scope) must not touch the scope record: the scope is
+# going away, and a failed patch would leave its resources behind.
+if [ "${TOFU_ACTION:-}" = "destroy" ]; then
+	echo ""
+	echo "   ⏭️  Not setting the scope domain: the scope's resources are being destroyed"
+else
+	echo ""
+	echo "   📝 Setting scope domain to '$scope_domain'..."
+
+	np_output=$(np scope patch --id "$scope_id" --body "{\"domain\":\"$scope_domain\"}" --format json 2>&1) && np_exit_code=0 || np_exit_code=$?
+
+	if [ "$np_exit_code" -ne 0 ]; then
+		echo ""
+		echo "   ❌ Failed to update scope domain"
+		echo ""
+
+		if echo "$np_output" | grep -q "unauthorized\|forbidden\|401\|403"; then
+			echo "  🔒 Error: Permission denied"
+			echo ""
+			echo "  💡 Possible causes:"
+			echo "    • The nullplatform API Key doesn't have 'Developer' permissions"
+			echo ""
+			echo "  🔧 How to fix:"
+			echo "    • Ensure the API Key has 'Developer' permissions at the correct NRN hierarchy level"
+
+		else
+			echo "  📋 Error details:"
+			echo "$np_output" | sed 's/^/    /'
+		fi
+
+		echo ""
+		exit 1
+	fi
+
+	echo "   ✅ Scope domain set successfully"
+fi
+
+echo ""
+echo "✨ Cloud DNS network configured successfully"
+echo ""
+
+# Add module to composition list
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+module_name="${script_dir}/modules"
+
+if [[ -n $MODULES_TO_USE ]]; then
+	MODULES_TO_USE="$MODULES_TO_USE,$module_name"
+else
+	MODULES_TO_USE="$module_name"
+fi

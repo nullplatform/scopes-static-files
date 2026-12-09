@@ -1,0 +1,179 @@
+#!/bin/bash
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/../../scripts/get_config_value"
+
+echo "🔍 Validating Cloud CDN distribution configuration..."
+
+application_slug=$(echo "$CONTEXT" | jq -r .application.slug)
+scope_slug=$(echo "$CONTEXT" | jq -r .scope.slug)
+scope_id=$(echo "$CONTEXT" | jq -r .scope.id)
+phase="${STATIC_FILES_PHASE:-deployment-apply}"
+
+distribution_app_name="$application_slug-$scope_slug-$scope_id"
+echo "   ✅ app_name=$distribution_app_name"
+
+# Bucket the scope serves from. Required when the scope creates its resources
+# (no asset then); on deployments it guards against an asset uploaded to
+# another bucket, so a domain never serves someone else's bucket.
+assets_bucket=$(get_config_value \
+	--provider '.providers["scope-configurations"].distribution.gcp_assets_bucket' \
+	--env GCP_ASSETS_BUCKET)
+
+if [[ "$phase" == scope-* ]]; then
+	# ===========================================================================
+	# Scope phase: no asset yet. The URL map rewrites to a prefix with no
+	# objects, so the domain answers 404 until the first deployment, and never
+	# serves another application's builds from the shared bucket.
+	# ===========================================================================
+	if [ -z "$assets_bucket" ] && [ "$phase" = "scope-delete" ]; then
+		# Destroying does not read the bucket: let a scope whose create failed
+		# on this field still be deleted.
+		assets_bucket="unset"
+	elif [ -z "$assets_bucket" ]; then
+		echo ""
+		echo "   ❌ gcp_assets_bucket is missing"
+		echo ""
+		echo "  💡 Possible causes:"
+		echo "    • The scope-configurations provider is missing 'distribution.gcp_assets_bucket'"
+		echo ""
+		echo "  🔧 How to fix:"
+		echo "    • Set distribution.gcp_assets_bucket in the scope-configurations provider"
+		echo "    • Or set GCP_ASSETS_BUCKET in the agent"
+		echo ""
+		exit 1
+	fi
+	distribution_bucket_name="$assets_bucket"
+	distribution_path_prefix="/_not-deployed/$distribution_app_name"
+else
+	asset_url=$(echo "$CONTEXT" | jq -r '.asset.url // empty')
+
+	# ===========================================================================
+	# Asset location. Accepted formats:
+	#   gs://<bucket>/<prefix>
+	#   https://storage.googleapis.com/<bucket>/<prefix>
+	#   https://storage.cloud.google.com/<bucket>/<prefix>
+	# ===========================================================================
+	case "$asset_url" in
+	gs://*) url_path="${asset_url#gs://}" ;;
+	https://storage.googleapis.com/*) url_path="${asset_url#https://storage.googleapis.com/}" ;;
+	https://storage.cloud.google.com/*) url_path="${asset_url#https://storage.cloud.google.com/}" ;;
+	*) url_path="" ;;
+	esac
+
+	distribution_bucket_name="${url_path%%/*}"
+
+	if [ -z "$distribution_bucket_name" ]; then
+		echo ""
+		echo "   ❌ Could not extract the bucket from asset URL: $asset_url"
+		echo ""
+		echo "  💡 Possible causes:"
+		echo "    • The asset URL format is not recognized"
+		echo "    • CI registered the asset with something other than the Cloud Storage location"
+		echo ""
+		echo "  🔧 How to fix:"
+		echo "    • Register the asset with 'gs://<bucket>/<prefix>' (or 'https://storage.googleapis.com/<bucket>/<prefix>')"
+		echo ""
+		exit 1
+	fi
+
+	if [ "$url_path" = "$distribution_bucket_name" ]; then
+		distribution_path_prefix="/"
+	else
+		distribution_path_prefix="/${url_path#*/}"
+	fi
+
+	if [ -n "$assets_bucket" ] && [ "$assets_bucket" != "$distribution_bucket_name" ]; then
+		echo ""
+		echo "   ❌ The asset is in bucket '$distribution_bucket_name', but the scope serves '$assets_bucket'"
+		echo ""
+		echo "  💡 Possible causes:"
+		echo "    • CI uploaded the build to a different bucket"
+		echo ""
+		echo "  🔧 How to fix:"
+		echo "    • Upload the build to '$assets_bucket', or update distribution.gcp_assets_bucket"
+		echo ""
+		exit 1
+	fi
+fi
+
+echo "   ✅ bucket=$distribution_bucket_name"
+echo "   ✅ path_prefix=$distribution_path_prefix"
+
+# =============================================================================
+# Cache. FORCE_CACHE_ALL is fixed: Private Bucket Access requires it. Both
+# TTLs are short: the invalidation runs as soon as the URL map changes, but the
+# change takes minutes to reach every edge, and an edge still on the old map
+# caches the previous index.html again; the edge TTL bounds how long it stays.
+# =============================================================================
+distribution_default_ttl=$(echo "$CONTEXT" | jq -r '.providers["scope-configurations"].distribution.gcp_default_ttl // 5')
+distribution_client_ttl=$(echo "$CONTEXT" | jq -r '.providers["scope-configurations"].distribution.gcp_client_ttl // 5')
+
+for ttl_field in default_ttl client_ttl; do
+	ttl_var="distribution_$ttl_field"
+	ttl_value="${!ttl_var}"
+	if ! [[ "$ttl_value" =~ ^[0-9]+$ ]] || [ "$ttl_value" -gt 31536000 ]; then
+		echo ""
+		echo "   ❌ gcp_$ttl_field must be an integer number of seconds between 0 and 31536000, got '$ttl_value'"
+		echo ""
+		echo "  🔧 How to fix:"
+		echo "    • Set distribution.gcp_$ttl_field in the scope-configurations provider to a whole number of seconds"
+		echo ""
+		exit 1
+	fi
+	printf -v "$ttl_var" '%d' "$((10#$ttl_value))"
+done
+
+if [ "$distribution_client_ttl" -gt "$distribution_default_ttl" ]; then
+	echo ""
+	echo "   ❌ gcp_client_ttl ($distribution_client_ttl) cannot be longer than gcp_default_ttl ($distribution_default_ttl)"
+	echo ""
+	echo "  🔧 How to fix:"
+	echo "    • Lower distribution.gcp_client_ttl or raise distribution.gcp_default_ttl"
+	echo ""
+	exit 1
+fi
+
+echo "   ✅ default_ttl=$distribution_default_ttl client_ttl=$distribution_client_ttl"
+
+
+# Every deployment invalidates the cache, also when it deploys the same build.
+distribution_deployment_id=$(echo "$CONTEXT" | jq -r '.deployment.id // empty')
+
+# The cache invalidation runs from the composed module directory, so it gets
+# the REST helper's absolute path.
+distribution_gcp_api="$(cd "$SCRIPT_DIR/../../../utils" && pwd)/gcp_api"
+
+TOFU_VARIABLES=$(echo "$TOFU_VARIABLES" | jq \
+	--arg bucket_name "$distribution_bucket_name" \
+	--arg app_name "$distribution_app_name" \
+	--arg path_prefix "$distribution_path_prefix" \
+	--argjson default_ttl "$distribution_default_ttl" \
+	--argjson client_ttl "$distribution_client_ttl" \
+	--arg gcp_api "$distribution_gcp_api" \
+	--arg deployment_id "$distribution_deployment_id" \
+	'. + {
+    distribution_bucket_name: $bucket_name,
+    distribution_app_name: $app_name,
+    distribution_path_prefix: $path_prefix,
+    distribution_default_ttl: $default_ttl,
+    distribution_client_ttl: $client_ttl,
+    distribution_gcp_api: $gcp_api,
+    distribution_deployment_id: $deployment_id
+  }')
+
+echo ""
+echo "✨ Cloud CDN distribution configured successfully"
+echo ""
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+module_name="${script_dir}/modules"
+
+if [[ -n $MODULES_TO_USE ]]; then
+	MODULES_TO_USE="$MODULES_TO_USE,$module_name"
+else
+	MODULES_TO_USE="$module_name"
+fi

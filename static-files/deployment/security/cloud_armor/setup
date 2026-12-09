@@ -1,0 +1,129 @@
+#!/bin/bash
+# =============================================================================
+# Security layer: cloud_armor
+#
+# Attaches an existing Cloud Armor edge security policy (customer-owned) to the
+# scope's backend bucket. Reads the policy name from the scope-configurations
+# provider, validates that it exists in the scope's project, and exposes its
+# link to downstream layers via the security_cloud_armor_policy local.
+#
+# Backend buckets only take edge policies (type CLOUD_ARMOR_EDGE): they run at
+# the edge, before the cache, and match on IPs, countries and request headers
+# or paths. The platform team creates the policy and its rules; one policy can
+# serve every scope of an environment.
+# =============================================================================
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/../../scripts/get_config_value"
+
+echo "🔍 Validating Cloud Armor edge policy configuration..."
+echo ""
+
+security_cloud_armor_policy_name=$(get_config_value \
+	--provider '.providers["scope-configurations"].security.gcp_cloud_armor_policy')
+
+if [ -z "$security_cloud_armor_policy_name" ]; then
+	echo "   ❌ security.gcp_cloud_armor_policy is not set"
+	echo ""
+	echo "  💡 Possible causes:"
+	echo "    • 'security.gcp_security' is set to 'cloud_armor' but 'gcp_cloud_armor_policy' is empty"
+	echo ""
+	echo "  🔧 How to fix:"
+	echo "    • Set 'security.gcp_cloud_armor_policy' in the scope-configurations provider"
+	echo "    • Or change 'security.gcp_security' to 'none' to skip Cloud Armor"
+	echo ""
+	exit 1
+fi
+
+if ! [[ "$security_cloud_armor_policy_name" =~ ^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$ ]]; then
+	echo "   ❌ security.gcp_cloud_armor_policy must be the name of a Cloud Armor policy, got '$security_cloud_armor_policy_name'"
+	echo ""
+	echo "  🔧 How to fix:"
+	echo "    • Set 'security.gcp_cloud_armor_policy' to the policy name only (lowercase letters, digits and hyphens), not its full path"
+	echo ""
+	exit 1
+fi
+echo "   ✅ cloud_armor_policy=$security_cloud_armor_policy_name"
+
+gcp_project=$(get_config_value \
+	--provider '.providers["scope-configurations"].provider.gcp_project' \
+	--env GCP_PROJECT)
+
+# =============================================================================
+# Preflight: the policy must already exist, and be an edge policy
+# =============================================================================
+echo ""
+echo "   📡 Verifying Cloud Armor policy..."
+
+gcp_api="${GCP_API:-$(cd "$SCRIPT_DIR/../../../utils" && pwd)/gcp_api}"
+policy_url="https://compute.googleapis.com/compute/v1/projects/$gcp_project/global/securityPolicies/$security_cloud_armor_policy_name"
+
+stderr_file=$(mktemp)
+policy_json=$("$gcp_api" GET "$policy_url" 2>"$stderr_file") && api_exit_code=0 || api_exit_code=$?
+api_stderr=$(cat "$stderr_file")
+rm -f "$stderr_file"
+
+if [ "$api_exit_code" -ne 0 ]; then
+	echo ""
+	if echo "$api_stderr" | grep -q "HTTP 404"; then
+		echo "   ❌ Cloud Armor policy '$security_cloud_armor_policy_name' was not found in project '$gcp_project'"
+		echo ""
+		echo "  💡 Possible causes:"
+		echo "    • The policy has not been created yet"
+		echo "    • The policy name in the scope configuration has a typo"
+		echo "    • The policy lives in another project (it must be in the scope's project)"
+		echo ""
+		echo "  🔧 How to fix:"
+		echo "    • Create it once as an edge policy:"
+		echo "        gcloud compute security-policies create $security_cloud_armor_policy_name --type=CLOUD_ARMOR_EDGE --project=$gcp_project"
+		echo "    • Or set 'security.gcp_security' to 'none' to skip Cloud Armor"
+	elif echo "$api_stderr" | grep -q "HTTP 403"; then
+		echo "   🔒 Error: Permission denied when reading the Cloud Armor policy"
+		echo ""
+		echo "  🔧 How to fix:"
+		echo "    • Grant the agent 'compute.securityPolicies.get' and 'compute.securityPolicies.use' (specs/requirements/gcp does)"
+	else
+		echo "   ❌ Failed to read the Cloud Armor policy"
+		echo ""
+		echo "  📋 Error details:"
+		while IFS= read -r line; do echo "    $line"; done <<<"$api_stderr"
+	fi
+	echo ""
+	exit 1
+fi
+
+policy_type=$(echo "$policy_json" | jq -r '.type // empty')
+if [ "$policy_type" != "CLOUD_ARMOR_EDGE" ]; then
+	echo ""
+	echo "   ❌ Cloud Armor policy '$security_cloud_armor_policy_name' is of type '${policy_type:-CLOUD_ARMOR}', not CLOUD_ARMOR_EDGE"
+	echo ""
+	echo "  💡 Possible causes:"
+	echo "    • It is a backend security policy: backend buckets only take edge policies"
+	echo ""
+	echo "  🔧 How to fix:"
+	echo "    • Create a policy with --type=CLOUD_ARMOR_EDGE and point 'security.gcp_cloud_armor_policy' to it"
+	echo ""
+	exit 1
+fi
+echo "   ✅ cloud_armor_policy exists and is an edge policy"
+
+TOFU_VARIABLES=$(echo "$TOFU_VARIABLES" | jq \
+	--arg policy_name "$security_cloud_armor_policy_name" \
+	'. + {security_cloud_armor_policy_name: $policy_name}')
+
+echo ""
+echo "✨ Cloud Armor security layer configured successfully"
+echo ""
+
+# Add module to composition list
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+module_name="${script_dir}/modules"
+
+if [[ -n ${MODULES_TO_USE:-} ]]; then
+	MODULES_TO_USE="$MODULES_TO_USE,$module_name"
+else
+	MODULES_TO_USE="$module_name"
+fi

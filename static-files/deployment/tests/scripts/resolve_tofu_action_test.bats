@@ -61,6 +61,26 @@ resolve() {
   assert_equal "$TOFU_ACTION" "destroy"
 }
 
+@test "scope-apply applies on cloud_cdn" {
+  resolve scope-apply cloud_cdn
+  assert_equal "$TOFU_ACTION" "apply"
+}
+
+@test "scope-delete destroys on cloud_cdn" {
+  resolve scope-delete cloud_cdn
+  assert_equal "$TOFU_ACTION" "destroy"
+}
+
+@test "deployment-apply applies on cloud_cdn" {
+  resolve deployment-apply cloud_cdn
+  assert_equal "$TOFU_ACTION" "apply"
+}
+
+@test "deployment-delete skips on cloud_cdn" {
+  resolve deployment-delete cloud_cdn
+  assert_equal "$TOFU_ACTION" "skip"
+}
+
 @test "fails on an unknown phase" {
   export STATIC_FILES_PHASE="scope-destroy"
   export DISTRIBUTION_LAYER="front-door"

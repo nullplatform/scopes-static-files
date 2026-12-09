@@ -4,8 +4,8 @@
 #
 # No-op implementation. Selected when the scope does not need a WAF attached
 # to its distribution. Composes a single locals.tf that defines
-# local.security_web_acl_arn = null so downstream layers can reference it
-# unconditionally.
+# local.security_web_acl_arn = null (AWS) and local.security_cloud_armor_policy
+# = null (GCP) so downstream layers can reference them unconditionally.
 # =============================================================================
 
 set -euo pipefail

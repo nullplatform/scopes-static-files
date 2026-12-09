@@ -32,6 +32,23 @@ setup() {
   assert_equal "$DISTRIBUTION_APP_NAME" "automation-development-tools-7"
 }
 
+@test "Should take the scope id from the arguments of an instances request" {
+  export CONTEXT='{"arguments": {"application_id": 123, "scope_id": 7}}'
+
+  source "$SCRIPT_PATH"
+
+  assert_equal "$SCOPE_ID" "7"
+  assert_equal "$DISTRIBUTION_APP_NAME" ""
+}
+
+@test "Should take the first scope id when the arguments carry a list" {
+  export CONTEXT='{"arguments": {"application_id": ["123"], "scope_id": ["7"]}}'
+
+  source "$SCRIPT_PATH"
+
+  assert_equal "$SCOPE_ID" "7"
+}
+
 @test "Should fail when the scope is missing from the context" {
   export CONTEXT='{"application": {"slug": "automation"}}'
 
