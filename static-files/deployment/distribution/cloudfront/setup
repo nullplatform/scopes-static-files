@@ -64,7 +64,32 @@ if [ -z "$current_account_id" ]; then
 fi
 echo "   ✅ aws_account_id=$current_account_id"
 
-bucket_policy_json=$(aws s3api get-bucket-policy --bucket "$distribution_bucket_name" --query Policy --output text 2>/dev/null || true)
+policy_error_file=$(mktemp)
+if ! bucket_policy_json=$(aws s3api get-bucket-policy --bucket "$distribution_bucket_name" --query Policy --output text 2>"$policy_error_file"); then
+  policy_error=$(cat "$policy_error_file")
+  rm -f "$policy_error_file"
+  # Only a missing policy falls through to the check below; any other error is reported as is.
+  if [[ "$policy_error" != *NoSuchBucketPolicy* ]]; then
+    echo ""
+    echo "   ❌ Could not read the bucket policy on S3 bucket: $distribution_bucket_name"
+    echo ""
+    echo "  📋 Error: $policy_error"
+    echo ""
+    echo "  💡 Possible causes:"
+    echo "    • The scope role lacks s3:GetBucketPolicy on this bucket"
+    echo "    • The asset URL points to a bucket other than the assets bucket the role was set up for"
+    echo "    • The bucket does not exist or belongs to another account"
+    echo ""
+    echo "  🔧 How to fix:"
+    echo "    • Grant s3:GetBucketPolicy on '$distribution_bucket_name' to the scope role (assets_bucket_arn in the requirements module)"
+    echo "    • Check that the asset URL points to the assets bucket"
+    echo ""
+    exit 1
+  fi
+  bucket_policy_json=""
+fi
+rm -f "$policy_error_file"
+
 if [ -z "$bucket_policy_json" ]; then
   echo ""
   echo "   ❌ No bucket policy found on S3 bucket: $distribution_bucket_name"
