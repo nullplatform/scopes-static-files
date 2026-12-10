@@ -42,8 +42,7 @@ objects, which CloudFront reads through OAC) and reads, writes and deletes (lock
 state under `nullplatform/scopes/static-files/` in the state bucket. It never writes bucket policies.
 
 Set `state_bucket_arn` and `assets_bucket_arn` to limit the role to those two buckets. Without
-`state_bucket_arn` the role keeps its S3 actions on every bucket in the account, which lets it read the
-state of other layers and services. With it, the assets bucket must be the bucket of the asset URLs
+`state_bucket_arn` the role keeps its S3 actions on every bucket in the account. With it, the assets bucket must be the bucket of the asset URLs
 the scope deploys: a deployment from another bucket fails at `cloudfront/setup`, which reports
 "No bucket policy found" when `GetBucketPolicy` is denied.
 

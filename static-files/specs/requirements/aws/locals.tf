@@ -19,9 +19,7 @@ locals {
   # S3 lock file (<key>.tflock) lives under it too.
   state_key_prefix = "nullplatform/scopes/static-files/"
 
-  # Setting state_bucket_arn opts into scoped S3 access: the scope reads the assets
-  # bucket (never its objects) and reads, writes and deletes its own state. Without
-  # it the role keeps these actions on every bucket, as before.
+  # state_bucket_arn opts into scoped S3 access; empty keeps one statement on every bucket.
   s3_scoped = var.state_bucket_arn != ""
   # A path in assets_bucket_arn is reduced to its bucket: bucket reads need the bucket ARN.
   assets_bucket_resources = var.assets_bucket_arn != "" ? [split("/", var.assets_bucket_arn)[0]] : ["*"]

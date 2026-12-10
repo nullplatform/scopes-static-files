@@ -55,13 +55,13 @@ variable "assets_bucket_arn" {
   default     = ""
 
   validation {
-    condition     = var.assets_bucket_arn == "" || can(regex("^arn:aws:s3:::.+", var.assets_bucket_arn))
+    condition     = var.assets_bucket_arn == "" || can(regex("^arn:aws:s3:::[^/]+(/.*)?$", var.assets_bucket_arn))
     error_message = "assets_bucket_arn must be empty or match arn:aws:s3:::<bucket-name>"
   }
 }
 
 variable "state_bucket_arn" {
-  description = "ARN of the S3 bucket that holds the scope's OpenTofu state (the scope configuration's aws_state_bucket). Setting it opts into scoped S3 access: object access is limited to the scope's state prefix (nullplatform/scopes/static-files/*) in this bucket, and bucket reads to assets_bucket_arn. Leave empty to keep S3 access on every bucket (not recommended)."
+  description = "ARN of the S3 bucket that holds the scope's OpenTofu state (the scope configuration's aws_state_bucket). Setting it opts into scoped S3 access: object access is limited to the scope's state prefix (nullplatform/scopes/static-files/*) in this bucket, and bucket reads to assets_bucket_arn. Leave empty to keep S3 access on every bucket."
   type        = string
   default     = ""
 

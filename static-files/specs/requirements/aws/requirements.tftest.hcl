@@ -51,10 +51,15 @@ run "without_state_bucket_keeps_s3_on_every_bucket" {
   }
 
   assert {
-    condition = [
-      for s in jsondecode(aws_iam_policy.nullplatform_static_files[0].policy).Statement :
-      s.Resource if startswith(s.Sid, "S3")
-    ] == [["*"]]
+    condition = { for s in jsondecode(aws_iam_policy.nullplatform_static_files[0].policy).Statement : s.Sid => {
+      actions = toset(flatten([s.Action]))
+      resources = toset(flatten([s.Resource])) } if startswith(s.Sid, "S3")
+      } == {
+      S3StaticAssets = {
+        actions   = toset(["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket", "s3:GetBucketLocation", "s3:GetBucketPolicy"])
+        resources = toset(["*"])
+      }
+    }
     error_message = "Without state_bucket_arn, S3 access stays in one statement on every bucket."
   }
 
@@ -135,6 +140,40 @@ run "assets_bucket_path_is_reduced_to_the_bucket" {
   }
 }
 
+run "scoped_mode_has_no_bucket_policy_writes" {
+  command = plan
+
+  variables {
+    assets_bucket_arn = "arn:aws:s3:::assets-bucket"
+    state_bucket_arn  = "arn:aws:s3:::state-bucket"
+  }
+
+  assert {
+    condition = alltrue([
+      for s in jsondecode(aws_iam_policy.nullplatform_static_files[0].policy).Statement :
+      !contains(flatten([s.Action]), "s3:PutBucketPolicy") && !contains(flatten([s.Action]), "s3:DeleteBucketPolicy")
+    ])
+    error_message = "The scope never writes bucket policies; the role must not be able to."
+  }
+}
+
+run "assets_bucket_trailing_slash_is_reduced_to_the_bucket" {
+  command = plan
+
+  variables {
+    assets_bucket_arn = "arn:aws:s3:::assets-bucket/"
+    state_bucket_arn  = "arn:aws:s3:::state-bucket"
+  }
+
+  assert {
+    condition = one([
+      for s in jsondecode(aws_iam_policy.nullplatform_static_files[0].policy).Statement :
+      s.Resource if s.Sid == "S3AssetsBucketRead"
+    ]) == ["arn:aws:s3:::assets-bucket"]
+    error_message = "A trailing slash is reduced to the bucket ARN."
+  }
+}
+
 run "iam_create_role_false_creates_nothing" {
   command = plan
 
@@ -167,4 +206,24 @@ run "state_bucket_arn_rejects_a_bucket_name" {
   }
 
   expect_failures = [var.state_bucket_arn]
+}
+
+run "assets_bucket_arn_rejects_a_bucket_name" {
+  command = plan
+
+  variables {
+    assets_bucket_arn = "assets-bucket"
+  }
+
+  expect_failures = [var.assets_bucket_arn]
+}
+
+run "assets_bucket_arn_rejects_an_empty_bucket" {
+  command = plan
+
+  variables {
+    assets_bucket_arn = "arn:aws:s3:::/app"
+  }
+
+  expect_failures = [var.assets_bucket_arn]
 }
