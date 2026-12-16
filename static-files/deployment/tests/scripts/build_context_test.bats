@@ -285,6 +285,16 @@ run_build_context() {
 	assert_equal "$(echo "$CONTEXT" | jq -r '.providers["scope-configurations"].deployment // "gone"')" "gone"
 }
 
+@test "Should find its configuration by the schema's shape when the schema was installed under another slug" {
+	export NP_MOCK_SPECIFICATION_LIST="$SCOPE_CFG_MOCKS/specification_list_renamed.json"
+	export CONTEXT=$(echo "$CONTEXT" | jq '.providers["scope-configurations"] = {"deployment": {"placeholder_image_uri": "lambda-placeholder"}}')
+
+	run_build_context
+
+	assert_equal "$(echo "$CONTEXT" | jq -r '.providers["scope-configurations"].marker')" "static-configuration"
+	assert_equal "$TOFU_PROVIDER" "aws"
+}
+
 @test "Should pick the configuration closest to the scope when there are several" {
 	export NP_MOCK_PROVIDER_LIST="$SCOPE_CFG_MOCKS/provider_list_nested.json"
 

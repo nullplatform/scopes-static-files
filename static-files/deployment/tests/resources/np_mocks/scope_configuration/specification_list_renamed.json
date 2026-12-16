@@ -1,0 +1,22 @@
+{
+  "results": [
+    {
+      "id": "spec-lambda",
+      "slug": "aws-lambda",
+      "schema": { "type": "object", "properties": { "deployment": { "type": "object" } } }
+    },
+    {
+      "id": "spec-static",
+      "slug": "static-files-copy",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "cloud_provider": { "type": "string" },
+          "provider": { "type": "object" },
+          "network": { "type": "object" },
+          "distribution": { "type": "object" }
+        }
+      }
+    }
+  ]
+}

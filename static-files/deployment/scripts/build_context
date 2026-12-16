@@ -23,13 +23,18 @@ env_vars_json=$(echo "$CONTEXT" | jq '(.parameters.results // []) | map({(.varia
 # put it back in the context so every setup script keeps reading it from there.
 # =============================================================================
 resolve_scope_configuration() {
-	local nrn spec_id dims
+	local nrn spec_ids dims
 	nrn=$(echo "$CONTEXT" | jq -r '.scope.nrn // empty')
 	[ -n "$nrn" ] || return 1
 
-	spec_id=$(np provider specification list --nrn "$nrn" --format json 2>/dev/null |
-		jq -r '[.results[]? | select(.slug == "static-files")] | first | .id // empty')
-	[ -n "$spec_id" ] || return 1
+	# The schema is ours by slug, or by its shape when an installation had to rename it because the
+	# organization already holds that slug: no other scope-configurations schema declares both keys.
+	spec_ids=$(np provider specification list --nrn "$nrn" --format json 2>/dev/null |
+		jq -c '[.results[]? | select(
+			.slug == "static-files" or
+			((.schema.properties // {}) | has("cloud_provider") and has("distribution"))
+		) | .id]')
+	[ -n "$spec_ids" ] && [ "$spec_ids" != "[]" ] || return 1
 
 	# Match the scope's own dimensions (e.g. environment=test) so we don't tie
 	# with a same-level provider configured for another dimension value (e.g.
@@ -41,8 +46,8 @@ resolve_scope_configuration() {
 	# Deepest NRN wins, which is how the platform resolves providers.
 	np provider list --nrn "$nrn" --categories scope-configurations --show-ascendants \
 		"${dims_args[@]}" --format json 2>/dev/null |
-		jq -c --arg spec "$spec_id" '
-			[.results[]? | select(.specification_id == $spec)]
+		jq -c --argjson specs "$spec_ids" '
+			[.results[]? | select(.specification_id as $id | $specs | index($id))]
 			| sort_by(.nrn | split(":") | length)
 			| last
 			| .attributes // empty
