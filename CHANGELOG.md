@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.4.2](https://github.com/nullplatform/scopes-static-files/compare/v4.4.1...v4.4.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** bump nullplatform/scopes/worker-bridge from 2.0.7 to 2.0.9 ([#88](https://github.com/nullplatform/scopes-static-files/issues/88)) ([974388d](https://github.com/nullplatform/scopes-static-files/commit/974388d786fbd713802be57c73b057c1b90d12b5))
+
 ## [4.4.1](https://github.com/nullplatform/scopes-static-files/compare/v4.4.0...v4.4.1) (2026-12-09)
 
 
