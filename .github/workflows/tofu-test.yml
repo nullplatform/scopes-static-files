@@ -1,0 +1,35 @@
+name: tofu-test
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  discover:
+    name: Find modules with tests
+    runs-on: ubuntu-24.04
+    outputs:
+      modules: ${{ steps.find.outputs.modules }}
+      tofu_version: ${{ steps.find.outputs.tofu_version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Every directory with a *.tftest.hcl runs, so new tests need no change here.
+      # The OpenTofu version is the one the scope image ships (Dockerfile).
+      - id: find
+        run: |
+          modules=$(find static-files -name '*.tftest.hcl' -not -path '*/.terraform/*' -exec dirname {} \; | sort -u | jq -R . | jq -cs .)
+          tofu_version=$(sed -n 's/^ARG TOFU_VERSION=//p' Dockerfile)
+          echo "modules=$modules" >> "$GITHUB_OUTPUT"
+          echo "tofu_version=$tofu_version" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: discover
+    uses: nullplatform/actions-nullplatform/.github/workflows/tofu-test.yml@v1
+    with:
+      modules: ${{ needs.discover.outputs.modules }}
+      tofu_version: ${{ needs.discover.outputs.tofu_version }}
