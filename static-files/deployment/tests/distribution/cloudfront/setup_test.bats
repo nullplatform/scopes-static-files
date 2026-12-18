@@ -42,7 +42,15 @@ setup() {
     if [[ "$*" == *"sts get-caller-identity"* ]]; then
       [ -n "${MOCK_AWS_ACCOUNT_ID:-}" ] && echo "$MOCK_AWS_ACCOUNT_ID"
     elif [[ "$*" == *"s3api get-bucket-policy"* ]]; then
-      [ -n "${MOCK_AWS_BUCKET_POLICY:-}" ] && echo "$MOCK_AWS_BUCKET_POLICY"
+      # Mirrors the CLI: errors go to stderr with exit code 254.
+      if [ -n "${MOCK_AWS_BUCKET_POLICY_ERROR:-}" ]; then
+        echo "$MOCK_AWS_BUCKET_POLICY_ERROR" >&2
+        return 254
+      elif [ -z "${MOCK_AWS_BUCKET_POLICY:-}" ]; then
+        echo "An error occurred (NoSuchBucketPolicy) when calling the GetBucketPolicy operation: The bucket policy does not exist" >&2
+        return 254
+      fi
+      echo "$MOCK_AWS_BUCKET_POLICY"
     fi
   }
   export -f aws
@@ -339,6 +347,19 @@ run_cloudfront_setup() {
   assert_contains "$output" "🔧 How to fix:"
   assert_contains "$output" "• Apply the bucket module that manages the S3 bucket policy for CloudFront OAC access"
   assert_contains "$output" "• The policy must allow cloudfront.amazonaws.com with s3:GetObject and AWS:SourceAccount condition"
+}
+
+@test "Should report the error when the bucket policy cannot be read" {
+  export MOCK_AWS_BUCKET_POLICY_ERROR="An error occurred (AccessDenied) when calling the GetBucketPolicy operation: Access Denied"
+
+  run source "$SCRIPT_PATH"
+
+  assert_equal "$status" "1"
+  assert_contains "$output" "❌ Could not read the bucket policy on S3 bucket: my-asset-bucket"
+  assert_contains "$output" "📋 Error: An error occurred (AccessDenied) when calling the GetBucketPolicy operation: Access Denied"
+  assert_contains "$output" "• The scope role lacks s3:GetBucketPolicy on this bucket"
+  assert_contains "$output" "• Grant s3:GetBucketPolicy on 'my-asset-bucket' to the scope role (assets_bucket_arn in the requirements module)"
+  [[ "$output" != *"No bucket policy found"* ]]
 }
 
 @test "Should fail when bucket policy does not allow cloudfront.amazonaws.com" {
